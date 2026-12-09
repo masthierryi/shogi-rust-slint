@@ -45,7 +45,9 @@ def rustTasks = androidTargets.collect { abi, platform ->
         doFirst {
             def ndk = ndkDir.get()
             def llvm = new File(ndk, "toolchains/llvm/prebuilt/${ndkHost}/bin")
-            def compiler = new File(llvm, "${platform.clang}${api}-clang" + (host.windows ? '.cmd' : ''))
+            def wrapperSuffix = host.windows ? '.cmd' : ''
+            def compiler = new File(llvm, "${platform.clang}${api}-clang${wrapperSuffix}")
+            def cppCompiler = new File(llvm, "${platform.clang}${api}-clang++${wrapperSuffix}")
             def targetKey = platform.rust.replace('-', '_')
             environment 'ANDROID_HOME', android.sdkDirectory.absolutePath
             environment 'ANDROID_NDK_HOME', ndk.absolutePath
@@ -53,6 +55,7 @@ def rustTasks = androidTargets.collect { abi, platform ->
             environment 'CARGO_TARGET_DIR', new File(rustRoot, 'target').absolutePath
             environment "CARGO_TARGET_${targetKey.toUpperCase(Locale.ROOT)}_LINKER", compiler.absolutePath
             environment "CC_${targetKey}", compiler.absolutePath
+            environment "CXX_${targetKey}", cppCompiler.absolutePath
             environment "AR_${targetKey}", new File(llvm, 'llvm-ar' + (host.windows ? '.exe' : '')).absolutePath
         }
     }
