@@ -15,7 +15,7 @@ concurrency:
 
 jobs:
   build:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     permissions:
       contents: write
     steps:
@@ -44,9 +44,18 @@ jobs:
           echo "ANDROID_HOME=$SDK_ROOT" >> "$GITHUB_ENV"
           set +o pipefail
           yes | "$SDKMANAGER" --sdk_root="$SDK_ROOT" --licenses > /dev/null
-          yes | "$SDKMANAGER" --sdk_root="$SDK_ROOT" 'platforms;android-35' 'build-tools;35.0.0' 'ndk;28.2.13676358'
+          yes | "$SDKMANAGER" --sdk_root="$SDK_ROOT" 'platforms;android-35' 'build-tools;35.0.0' 'ndk;28.2.13676358' 'ndk;26.3.11579264'
           set -o pipefail
           rustup target add aarch64-linux-android armv7-linux-androideabi
+
+      - name: Configure Clang for Skia bindings
+        run: |
+          if [[ ! -f /usr/lib/llvm-17/lib/libclang.so ]]; then
+            sudo apt-get update
+            sudo apt-get install -y clang-17 libclang-17-dev
+          fi
+          echo "LIBCLANG_PATH=/usr/lib/llvm-17/lib" >> "$GITHUB_ENV"
+          echo "CLANG_PATH=/usr/lib/llvm-17/bin/clang" >> "$GITHUB_ENV"
 
       - name: Build and verify signed release APK
         env:
