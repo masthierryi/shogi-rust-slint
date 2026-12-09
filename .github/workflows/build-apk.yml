@@ -33,7 +33,9 @@ jobs:
           rustup target add aarch64-linux-android
 
       - name: Install cargo-ndk
-        uses: taiki-e/install-action@cargo-ndk
+        uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-ndk
 
       - name: Build release APK
         run: gradle -p android :app:assembleRelease
