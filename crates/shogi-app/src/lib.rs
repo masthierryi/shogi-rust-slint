@@ -18,6 +18,7 @@ use store::Store;
 
 slint::include_modules!();
 
+#[cfg(not(target_os = "android"))]
 pub fn run_app() {
     let root = if cfg!(target_os = "windows") {
         std::env::var_os("LOCALAPPDATA").map(PathBuf::from)
