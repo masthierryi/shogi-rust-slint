@@ -3,16 +3,16 @@ plugins {
 }
 
 def rustRoot = rootProject.projectDir.parentFile
-def rustTarget = 'aarch64-linux-android'
-def api = 23
+def api = 24
 def ndkRevision = '28.2.13676358'
+def androidTargets = [
+    'arm64-v8a': [rust: 'aarch64-linux-android', clang: 'aarch64-linux-android'],
+    'armeabi-v7a': [rust: 'armv7-linux-androideabi', clang: 'armv7a-linux-androideabi']
+]
 def host = org.gradle.internal.os.OperatingSystem.current()
 def ndkHost = host.windows ? 'windows-x86_64' : host.macOsX ? 'darwin-x86_64' : 'linux-x86_64'
-def llvm = providers.provider {
-    new File(android.sdkDirectory, "ndk/${ndkRevision}/toolchains/llvm/prebuilt/${ndkHost}/bin")
-}
+def ndkDir = providers.provider { new File(android.sdkDirectory, "ndk/${ndkRevision}") }
 def nativeDir = layout.buildDirectory.dir('rust-libs')
-def releaseKey = providers.environmentVariable('SHOGI_KEYSTORE').orNull
 
 android {
     namespace 'org.shogirust.app'
@@ -20,51 +20,51 @@ android {
     ndkVersion ndkRevision
 
     defaultConfig {
-        applicationId 'org.shogirust.app'
+        applicationId 'io.github.thierry.shogirust'
         minSdk api
         targetSdk 35
         versionCode 1
         versionName '0.1.0'
-        ndk { abiFilters 'arm64-v8a' }
+        ndk { abiFilters.addAll(androidTargets.keySet()) }
     }
 
-    signingConfigs {
-        if (releaseKey) {
-            production {
-                storeFile file(releaseKey)
-                storePassword providers.environmentVariable('SHOGI_STORE_PASSWORD').get()
-                keyAlias providers.environmentVariable('SHOGI_KEY_ALIAS').get()
-                keyPassword providers.environmentVariable('SHOGI_KEY_PASSWORD').get()
-            }
-        }
-    }
     buildTypes {
-        release {
-            signingConfig releaseKey ? signingConfigs.production : signingConfigs.debug
-        }
+        release { signingConfig signingConfigs.debug }
+    }
+    packaging {
+        jniLibs { useLegacyPackaging = true }
     }
     sourceSets.main.jniLibs.srcDir(nativeDir)
 }
 
-tasks.register('buildRust', Exec) {
-    workingDir rustRoot
-    commandLine 'cargo', 'build', '--locked', '--release', '--lib', '-p', 'shogi-app', '--target', rustTarget
-    doFirst {
-        def tools = llvm.get()
-        def compiler = new File(tools, "${rustTarget}${api}-clang" + (host.windows ? '.cmd' : ''))
-        environment 'ANDROID_HOME', android.sdkDirectory.absolutePath
-        environment 'ANDROID_NDK_HOME', new File(android.sdkDirectory, "ndk/${ndkRevision}").absolutePath
-        environment 'ANDROID_NDK', new File(android.sdkDirectory, "ndk/${ndkRevision}").absolutePath
-        environment 'CARGO_TARGET_DIR', new File(rustRoot, 'target').absolutePath
-        environment 'CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER', compiler.absolutePath
-        environment 'CC_aarch64_linux_android', compiler.absolutePath
-        environment 'AR_aarch64_linux_android', new File(tools, 'llvm-ar' + (host.windows ? '.exe' : '')).absolutePath
+def rustTasks = androidTargets.collect { abi, platform ->
+    tasks.register("buildRust_${abi.replace('-', '_')}", Exec) {
+        workingDir rustRoot
+        commandLine 'cargo', 'build', '--locked', '--release', '--lib', '-p', 'shogi-app',
+            '--target', platform.rust
+        doFirst {
+            def ndk = ndkDir.get()
+            def llvm = new File(ndk, "toolchains/llvm/prebuilt/${ndkHost}/bin")
+            def compiler = new File(llvm, "${platform.clang}${api}-clang" + (host.windows ? '.cmd' : ''))
+            def targetKey = platform.rust.replace('-', '_')
+            environment 'ANDROID_HOME', android.sdkDirectory.absolutePath
+            environment 'ANDROID_NDK_HOME', ndk.absolutePath
+            environment 'ANDROID_NDK', ndk.absolutePath
+            environment 'CARGO_TARGET_DIR', new File(rustRoot, 'target').absolutePath
+            environment "CARGO_TARGET_${targetKey.toUpperCase(Locale.ROOT)}_LINKER", compiler.absolutePath
+            environment "CC_${targetKey}", compiler.absolutePath
+            environment "AR_${targetKey}", new File(llvm, 'llvm-ar' + (host.windows ? '.exe' : '')).absolutePath
+        }
     }
 }
 
-tasks.register('stageRust', Copy) {
-    dependsOn tasks.named('buildRust')
-    from new File(rustRoot, "target/${rustTarget}/release/libshogi_app.so")
-    into nativeDir.map { it.dir('arm64-v8a') }
+tasks.register('stageRust', Sync) {
+    dependsOn rustTasks
+    androidTargets.each { abi, platform ->
+        from(new File(rustRoot, "target/${platform.rust}/release/libshogi_app.so")) {
+            into abi
+        }
+    }
+    into nativeDir
 }
 tasks.named('preBuild') { dependsOn tasks.named('stageRust') }

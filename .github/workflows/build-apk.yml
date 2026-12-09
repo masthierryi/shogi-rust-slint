@@ -1,18 +1,27 @@
-name: Build Android APK
+name: Build and Publish Android APK
 
 on:
   push:
     branches: [main]
+    tags: ['v*']
   workflow_dispatch:
 
 permissions:
   contents: read
 
+concurrency:
+  group: android-release-${{ github.ref }}
+  cancel-in-progress: false
+
 jobs:
   build:
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
 
       - uses: actions/setup-java@v4
         with:
@@ -23,30 +32,50 @@ jobs:
         with:
           gradle-version: '8.10.2'
 
-      - name: Configure Android SDK, NDK, and Rust target
+      - name: Configure Android SDK, NDK, and Rust targets
         run: |
           SDK_ROOT="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
-          SDKMANAGER=$(find "$SDK_ROOT/cmdline-tools" -name sdkmanager -type f | head -n 1)
-          echo "ANDROID_HOME=$SDK_ROOT" >> $GITHUB_ENV
-          echo "ANDROID_SDK_ROOT=$SDK_ROOT" >> $GITHUB_ENV
-          echo "$(dirname "$SDKMANAGER")" >> $GITHUB_PATH
+          SDKMANAGER=$(find "$SDK_ROOT/cmdline-tools" -type f -name sdkmanager -print -quit)
+          test -n "$SDKMANAGER"
+          echo "ANDROID_HOME=$SDK_ROOT" >> "$GITHUB_ENV"
           set +o pipefail
-          yes | "$SDKMANAGER" --licenses > /dev/null
-          yes | "$SDKMANAGER" 'platforms;android-35' 'build-tools;35.0.0' 'ndk;28.2.13676358'
+          yes | "$SDKMANAGER" --sdk_root="$SDK_ROOT" --licenses > /dev/null
+          yes | "$SDKMANAGER" --sdk_root="$SDK_ROOT" 'platforms;android-35' 'build-tools;35.0.0' 'ndk;28.2.13676358'
           set -o pipefail
-          echo "ANDROID_NDK_HOME=$SDK_ROOT/ndk/28.2.13676358" >> $GITHUB_ENV
-          rustup target add aarch64-linux-android
+          rustup target add aarch64-linux-android armv7-linux-androideabi
 
-      - name: Install cargo-ndk
-        uses: taiki-e/install-action@v2
-        with:
-          tool: cargo-ndk
+      - name: Build and verify signed release APK
+        run: |
+          gradle -p android :app:assembleRelease
+          apk=android/app/build/outputs/apk/release/app-release.apk
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --min-sdk-version 24 "$apk"
+          python3 - "$apk" <<'PY'
+          import sys
+          from zipfile import ZipFile
 
-      - name: Build release APK
-        run: gradle -p android :app:assembleRelease
+          with ZipFile(sys.argv[1]) as archive:
+              for abi in ("arm64-v8a", "armeabi-v7a"):
+                  entry = archive.getinfo(f"lib/{abi}/libshogi_app.so")
+                  assert entry.file_size > 0, entry.filename
+          PY
+          cp "$apk" shogi-android.apk
 
-      - uses: actions/upload-artifact@v4
-        with:
-          name: shogi-android-arm64
-          path: android/app/build/outputs/apk/release/*.apk
-          if-no-files-found: error
+      - name: Publish APK to GitHub Releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
+            tag="$GITHUB_REF_NAME"
+            options=(--verify-tag --generate-notes)
+          else
+            tag="build-$GITHUB_SHA"
+            options=(--target "$GITHUB_SHA" --prerelease --title "Shogi Android ${GITHUB_SHA:0:12}" --notes "Android build of commit $GITHUB_SHA.")
+          fi
+
+          if assets=$(gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name'); then
+            if ! grep -Fxq shogi-android.apk <<< "$assets"; then
+              gh release upload "$tag" shogi-android.apk --repo "$GITHUB_REPOSITORY"
+            fi
+          else
+            gh release create "$tag" shogi-android.apk --repo "$GITHUB_REPOSITORY" "${options[@]}"
+          fi
