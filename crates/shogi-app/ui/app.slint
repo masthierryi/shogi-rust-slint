@@ -1,7 +1,335 @@
-﻿import { AboutSlint } from "std-widgets.slint";
+import { ComboBox, ScrollView, Palette } from "std-widgets.slint";
+import { Theme, Action, Heading, Label, Note, Card, Panel, SectionTitle, Caption, MenuRow } from "theme.slint";
+import { GameBoard, BoardCell, InHand } from "board.slint";
+import { SettingsPanel } from "settings.slint";
+import { Appearance } from "appearance.slint";
+import { Tutorial } from "tutorial.slint";
+export { Theme, Appearance }
+
+
+component HomeCard inherits Card {
+    in property <string> title;
+    in property <string> detail;
+    in property <string> symbol;
+    in property <bool> featured;
+    callback clicked;
+    min-height: round((root.featured ? 112px : 81px) / 1px) * 1px;
+    border-color: hit.has-hover || root.featured ? Theme.accent.with-alpha(0.55) : Theme.border;
+    background: hit.pressed ? Theme.border : hit.has-hover ? Theme.elevated : root.featured ? @linear-gradient(135deg, Theme.elevated, Theme.surface) : Theme.surface;
+    accessible-role: button; accessible-label: root.title;
+    accessible-action-default => { root.clicked(); }
+    Rectangle {
+        x: 15px; y: round(((parent.height - self.height) / 2) / 1px) * 1px;
+        width: 42px; height: 42px; border-radius: 12px;
+        background: Theme.accent.with-alpha(0.13);
+        Label { width: parent.width; height: parent.height; text: root.symbol; horizontal-alignment: center; vertical-alignment: center; font-size: 19px; color: Theme.accent; }
+    }
+    VerticalLayout {
+        x: 69px; y: 0px; width: round((parent.width - 104px) / 1px) * 1px; height: parent.height;
+        alignment: center; spacing: 4px;
+        SectionTitle { text: root.title; font-size: round((root.featured ? 20px : 16px) / 1px) * 1px; }
+        Note { text: root.detail; }
+    }
+    Label { x: round((parent.width - 29px) / 1px) * 1px; y: 0px; width: 14px; height: parent.height; text: "›"; font-size: 24px; color: Theme.accent; }
+    hit := TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
+}
 export component AppWindow inherits Window {
-    width: 400px;
-    height: 700px;
-    title: "Shogi Rust";
-    Text { text: "Setup OK"; }
+    title: "Shogi";
+    preferred-width: 412px;
+    preferred-height: 860px;
+    default-font-size: 13px;
+    init => { Palette.color-scheme = Theme.dark ? ColorScheme.dark : ColorScheme.light; }
+    min-width: 312px;
+    min-height: 490px;
+    background: Theme.page;
+    in-out property <int> screen;
+    in-out property <bool> drawer;
+    in-out property <bool> confirm-home;
+    in-out property <bool> promote-choice;
+    in property <[BoardCell]> cells;
+    in property <[InHand]> top-hand;
+    in property <[InHand]> bottom-hand;
+    in property <bool> flipped;
+    in property <int> last-from: -1;
+    in property <int> last-to: -1;
+    in property <string> status;
+    in property <string> session-title;
+    in property <string> puzzle-info;
+    in property <string> clocks;
+    in property <string> challenge;
+    in property <bool> challenge-finished;
+    in property <string> challenge-result;
+    in property <string> today-solved;
+    in property <string> daily-streak;
+    in property <string> win-loss;
+    in property <[string]> puzzle-accuracy;
+    in property <string> best-record;
+    in property <float> rank-progress;
+    in property <string> rank-progress-label;
+    in property <bool> can-advance;
+    in property <bool> can-retry;
+    in property <bool> can-more;
+    in property <bool> can-undo;
+    in property <string> sfen;
+    in property <[BoardCell]> tutorial-cells;
+    in property <string> tutorial-name;
+    callback go-home();
+    callback browse(int, int);
+    callback start-puzzle(int, int);
+    callback start-game(int, int, int, int, int);
+    callback play-square(int);
+    callback select-hand(bool, int);
+    callback choose-promotion(int);
+    callback game-action(int);
+    callback preview(int, bool, int);
+    private property <int> puzzle-tab;
+    private property <int> puzzle-filter;
+    private property <int> setup-kind;
+    private property <int> setup-level: 3;
+    private property <int> setup-minutes: 2;
+    private property <bool> quick-settings;
+    private property <[string]> puzzle-tabs: ["By Moves", "By Rank", "By Pattern", "Street Puzzles", "Endgame"];
+    private property <[string]> filters: root.puzzle-tab == 0 ? ["1 move", "3 moves", "5 moves", "7 moves", "9 moves"] :
+        root.puzzle-tab == 1 ? ["9-Kyu", "8-Kyu", "7-Kyu", "6-Kyu", "5-Kyu", "4-Kyu", "3-Kyu", "2-Kyu", "1-Kyu", "1-Dan", "2-Dan", "3-Dan", "4-Dan", "5-Dan", "6-Dan", "7-Dan", "8-Dan", "9-Dan"] :
+        ["Head Gold","Side Gold","Rear Gold","Shoulder Gold","Waist Gold","One-Square Dragon","Rear Dragon","One-Square Horse","Side Silver","Head Silver","Split Silver","Hanging Knight","Forking Knight","Bottom Knight","Pawn Mate","Promoted Pawn Mate","Bishop Drop","Rook Drop","Lance Drop","Discovered Check","Double Check","Decoy Sacrifice","Pin Mate","Edge Mate","Promoted Minor Mate","Uncategorized"];
+    private property <[string]> titles: ["Shogi", "Mate Puzzles", "Game Setup", "", "Guide", "Settings", "1-Min Challenge"];
+    private property <length> body-width: round((min(root.width - 2 * Theme.pad-md, 590px)) / 1px) * 1px;
+
+    Rectangle {
+        y: 0px; height: 52px; background: Theme.surface;
+        Rectangle { y: round((parent.height - 1px) / 1px) * 1px; height: 1px; background: Theme.border; }
+        if root.screen == 3 : Action {
+            x: Theme.pad-sm; y: 4px; width: 44px; height: 44px; text: "☰"; text-size: 20px;
+            accessible-label: "Game menu"; clicked => { root.drawer = true; }
+        }
+        if root.screen == 5 && root.quick-settings : Action {
+            x: Theme.pad-sm; y: 4px; width: 60px; height: 44px; text: "Done";
+            clicked => { root.quick-settings = false; root.screen = 3; }
+        }
+        Heading {
+            x: 70px; width: round((parent.width - 140px) / 1px) * 1px; height: parent.height;
+            horizontal-alignment: center;
+            text: root.screen == 3 ? root.session-title : root.titles[root.screen];
+        }
+        if root.screen != 0 : Action {
+            x: round((parent.width - 52px) / 1px) * 1px; y: 4px; width: 44px; height: 44px; text: "⌂"; text-size: 24px;
+            accessible-label: "Home";
+            clicked => { if (root.screen == 3 || root.quick-settings) { root.confirm-home = true; } else { root.go-home(); } }
+        }
+    }
+
+    if root.screen == 0 : ScrollView {
+        x: round(((parent.width - root.body-width) / 2) / 1px) * 1px; y: 68px; width: root.body-width; height: round((parent.height - 80px) / 1px) * 1px;
+        VerticalLayout {
+            padding-top: 4px; padding-bottom: 12px; spacing: 10px; alignment: start;
+            Panel {
+                SectionTitle { text: root.rank-progress-label; }
+                Rectangle {
+                    height: 6px; border-radius: 3px; background: Theme.elevated;
+                    Rectangle { x: 0px; width: round((parent.width * root.rank-progress) / 1px) * 1px; border-radius: 3px; background: Theme.accent; }
+                }
+                HorizontalLayout {
+                    spacing: 10px;
+                    Caption { text: root.today-solved; horizontal-stretch: 1; }
+                    Caption { text: root.daily-streak; horizontal-stretch: 1; }
+                }
+                Caption { text: root.win-loss; }
+            }
+            SectionTitle { text: "Train"; }
+            HomeCard { title: "Mate Puzzles"; symbol: "◎"; featured: true; detail: "Find checkmate by length, rank, or pattern."; clicked => { root.screen = 1; root.browse(root.puzzle-tab, root.puzzle-filter); } }
+            HomeCard { title: "1-Minute Challenge"; symbol: "◷"; detail: root.best-record; clicked => { root.screen = 6; } }
+            SectionTitle { text: "Play"; }
+            HomeCard { title: "Play vs AI"; symbol: "◇"; detail: "Choose a side, level, and clock."; clicked => { root.setup-kind = 0; root.screen = 2; } }
+            HomeCard { title: "2 Players (Local)"; symbol: "⇄"; detail: "Share the board with a second player."; clicked => { root.setup-kind = 1; root.screen = 2; } }
+            SectionTitle { text: "Explore"; }
+            HomeCard { title: "Tutorial / Guide"; symbol: "?"; detail: "Try each piece and learn the rules."; clicked => { root.preview(0, false, 40); root.screen = 4; } }
+            HomeCard { title: "Settings"; symbol: "⚙"; detail: "Customize the board, pieces, and theme."; clicked => { root.screen = 5; } }
+            if root.status == "Offline puzzle storage is unavailable." : Note { text: root.status; }
+        }
+    }
+
+    if root.screen == 1 : ScrollView {
+        x: round(((parent.width - root.body-width) / 2) / 1px) * 1px; y: 68px; width: root.body-width; height: round((parent.height - 80px) / 1px) * 1px;
+        VerticalLayout {
+            spacing: 12px; alignment: start;
+            Panel {
+                SectionTitle { text: "Choose a puzzle"; }
+                HorizontalLayout {
+                    spacing: 5px;
+                    for tab[i] in ["By Moves", "By Rank", "By Pattern"] : Action {
+                        text: tab; active: root.puzzle-tab == i; horizontal-stretch: 1;
+                        clicked => { root.select-tab(i); }
+                    }
+                }
+                HorizontalLayout {
+                    spacing: 5px;
+                    for tab[i] in ["Street Puzzles", "Endgame"] : Action {
+                        text: tab; active: root.puzzle-tab == i + 3; horizontal-stretch: 1;
+                        clicked => { root.select-tab(i + 3); }
+                    }
+                }
+            }
+            Panel {
+                SectionTitle { text: root.puzzle-tabs[root.puzzle-tab]; }
+                if root.puzzle-tab == 0 : HorizontalLayout {
+                    spacing: 5px;
+                    for length[i] in ["1", "3", "5", "7", "9"] : Action {
+                        text: length; active: root.puzzle-filter == i; horizontal-stretch: 1;
+                        clicked => { root.puzzle-filter = i; root.browse(0, i); }
+                    }
+                }
+                if root.puzzle-tab == 0 : Note { text: "Select the number of moves to mate."; }
+                if root.puzzle-tab == 1 || root.puzzle-tab == 2 : ComboBox {
+                    min-height: 44px; model: root.filters; current-index: root.puzzle-filter;
+                    selected => { root.puzzle-filter = self.current-index; root.browse(root.puzzle-tab, root.puzzle-filter); }
+                }
+                if root.puzzle-tab == 1 : Caption { text: root.rank-progress-label; }
+                if root.puzzle-tab == 1 : Rectangle {
+                    height: 8px; border-radius: 4px; background: Theme.elevated;
+                    Rectangle { x: 0px; width: round((parent.width * root.rank-progress) / 1px) * 1px; border-radius: 4px; background: Theme.accent; }
+                }
+                if root.puzzle-tab == 3 : Note { text: "Solve tactical excerpts from a historical street puzzle."; }
+                if root.puzzle-tab == 4 : Note { text: "Convert a winning position against the AI."; }
+                if root.puzzle-tab < 3 : VerticalLayout {
+                    spacing: 4px;
+                    Caption { text: "Moves · Solved · Accuracy"; }
+                    for row in root.puzzle-accuracy : Note { text: row; }
+                }
+                Action { text: "Start puzzle"; primary: true; clicked => { root.start-puzzle(root.puzzle-tab, root.puzzle-filter); } }
+                if root.status != "" : Note { text: root.status; }
+            }
+        }
+    }
+
+    function select-tab(index: int) {
+        root.puzzle-tab = index; root.puzzle-filter = 0; root.browse(index, 0);
+    }
+
+    if root.screen == 2 : ScrollView {
+        x: round(((parent.width - root.body-width) / 2) / 1px) * 1px; y: 70px; width: root.body-width; height: round((parent.height - 82px) / 1px) * 1px;
+        VerticalLayout { alignment: start; Panel {
+        SectionTitle { text: root.setup-kind == 0 ? "Play vs AI" : "Local match"; }
+        Label { text: root.setup-kind == 0 ? "Your side" : "Board orientation"; }
+        side := ComboBox { min-height: 44px; model: root.setup-kind == 0 ? ["Sente (first)", "Gote (second)"] : ["Tabletop mode", "Alternating mode"]; }
+        if root.setup-kind == 0 : Label { text: "Difficulty"; }
+        if root.setup-kind == 0 : ComboBox { min-height: 44px; model: ["1-Dan","2-Dan","3-Dan","4-Dan","5-Dan","6-Dan","7-Dan","8-Dan","9-Dan"]; current-index <=> root.setup-level; }
+        Label { text: "Clock"; }
+        clock := ComboBox { min-height: 44px; model: ["No Timer", "Fischer", "Byoyomi"]; }
+        if clock.current-index > 0 : Label { text: "Main time per player"; }
+        if clock.current-index > 0 : ComboBox { min-height: 44px; model: ["1 minute", "3 minutes", "5 minutes", "10 minutes", "15 minutes"]; current-index <=> root.setup-minutes; }
+        if clock.current-index > 0 : Note { text: clock.current-index == 1 ? "Fischer adds 5 seconds after each move." : "Byoyomi gives 30 seconds per move after main time runs out."; }
+        Action { text: "Start match"; primary: true; clicked => {
+            root.start-game(root.setup-kind, side.current-index, root.setup-level + 1, clock.current-index, root.setup-minutes);
+        } }
+        } }
+    }
+
+    if root.screen == 3 : VerticalLayout {
+        x: round(((parent.width - root.body-width) / 2) / 1px) * 1px; y: 61px; width: root.body-width; height: round((parent.height - 75px) / 1px) * 1px; spacing: 10px;
+        Card {
+            height: round((max(39px, turn.preferred-height + 12px)) / 1px) * 1px;
+            Label { x: 12px; width: round((parent.width - 24px) / 1px) * 1px; height: parent.height; text: root.status; horizontal-alignment: center; font-weight: 600; color: Theme.accent; }
+            turn := Label { visible: false; width: round((parent.width - 24px) / 1px) * 1px; text: root.status; }
+        }
+        if root.challenge != "" : Label { text: root.challenge; font-size: 14px; }
+        if root.puzzle-info != "" : Note { text: root.puzzle-info; }
+        GameBoard {
+            vertical-stretch: 1;
+            cells: root.cells; top-hand: root.top-hand; bottom-hand: root.bottom-hand; flipped: root.flipped; last-from: root.last-from; last-to: root.last-to;
+            square-pressed(square) => { root.play-square(square); }
+            hand-pressed(top, kind) => { root.select-hand(top, kind); }
+        }
+        Card {
+            height: round((root.clocks == "" ? 64px : 94px) / 1px) * 1px;
+            VerticalLayout {
+                padding: 10px; spacing: 6px; alignment: start;
+                if root.clocks != "" : Label { height: 24px; text: root.clocks; horizontal-alignment: center; }
+                if root.can-advance : HorizontalLayout { spacing: 8px;
+                    if root.can-retry : Action { text: "Retry"; clicked => { root.game-action(6); } }
+                    Action { text: "Next"; primary: true; clicked => { root.game-action(5); } }
+                    if root.can-more : Action { text: "More of This Pattern"; clicked => { root.game-action(7); } }
+                }
+                if !root.can-advance : HorizontalLayout {
+                    spacing: 8px;
+                    Action { text: "Undo"; enabled: root.can-undo; clicked => { root.game-action(0); } }
+                    Action { text: "Hint / Eval"; clicked => { root.game-action(1); } }
+                }
+            }
+        }
+    }
+
+    if root.screen == 4 : Tutorial {
+        x: round(((parent.width - root.body-width) / 2) / 1px) * 1px; y: 60px; width: root.body-width; height: round((parent.height - 65px) / 1px) * 1px;
+        cells: root.tutorial-cells; name: root.tutorial-name;
+        preview(kind, promote, square) => { root.preview(kind, promote, square); }
+    }
+    if root.screen == 5 : SettingsPanel {
+        x: round(((parent.width - root.body-width) / 2) / 1px) * 1px; y: 62px; width: root.body-width; height: round((parent.height - 68px) / 1px) * 1px;
+    }
+    if root.screen == 6 : ScrollView {
+        x: round(((parent.width - root.body-width) / 2) / 1px) * 1px; y: 68px; width: root.body-width; height: round((parent.height - 80px) / 1px) * 1px;
+        VerticalLayout { alignment: start;
+            Panel {
+                SectionTitle { text: "Solve as many as you can"; }
+                Note { text: "You have 60 seconds. Each solve earns one point and advances to the next puzzle. A mistake or hint breaks your streak. Retry and Next keep the clock running."; }
+                Caption { text: root.best-record; }
+                Action { text: "Play"; primary: true; clicked => { root.start-puzzle(5, 0); } }
+                if root.status != "" : Note { text: root.status; }
+            }
+        }
+    }
+    if root.screen == 3 && root.challenge-finished : Rectangle {
+        background: #0000008c;
+        TouchArea { }
+        Card {
+            width: round((min(parent.width - 28px, 360px)) / 1px) * 1px;
+            x: round(((parent.width - self.width) / 2) / 1px) * 1px; y: round(((parent.height - self.height) / 2) / 1px) * 1px;
+            height: result-menu.preferred-height;
+            result-menu := VerticalLayout {
+            padding: 14px; spacing: 8px;
+            Heading { text: "Time's Up!"; }
+            Note { text: root.challenge-result; }
+            HorizontalLayout {
+                spacing: 8px;
+                Action { text: "Try Again"; primary: true; clicked => { root.start-puzzle(5, 0); } }
+                Action { text: "Exit"; clicked => { root.go-home(); } }
+            }
+            }
+        }
+    }
+    clipboard := TextInput { x: -10px; width: 1px; height: 1px; text: root.sfen; read-only: true; }
+    if !root.challenge-finished && (root.drawer || root.confirm-home || root.promote-choice) : Rectangle {
+        background: #0000008c;
+        TouchArea { }
+        card := Rectangle {
+            width: round((min(parent.width - 30px, 360px)) / 1px) * 1px; height: menu.preferred-height;
+            x: round(((parent.width - self.width) / 2) / 1px) * 1px; y: round(((parent.height - self.height) / 2) / 1px) * 1px;
+            background: Theme.surface; border-radius: Theme.radius-lg; border-width: 1px; border-color: Theme.border;
+            menu := VerticalLayout {
+                padding: 16px; spacing: 8px;
+                Heading { text: root.promote-choice ? "Promote this piece?" : root.confirm-home ? "Return home?" : "Game menu"; font-size: 18px; }
+                if root.promote-choice : HorizontalLayout { spacing: 6px;
+                    Action { text: "Promote"; primary: true; clicked => { root.choose-promotion(1); } }
+                    Action { text: "Keep"; clicked => { root.choose-promotion(0); } }
+                    Action { text: "Cancel"; clicked => { root.choose-promotion(-1); } }
+                }
+                if root.confirm-home : HorizontalLayout { spacing: 6px;
+                    Action { text: "Return home"; primary: true; clicked => { root.quick-settings = false; root.go-home(); } }
+                    Action { text: "Keep playing"; clicked => { root.confirm-home = false; } }
+                }
+                if root.drawer && !root.promote-choice && !root.confirm-home : VerticalLayout {
+                    spacing: 1px;
+                    Rectangle { height: 1px; background: Theme.border; }
+                    MenuRow { symbol: "⚙"; text: "Quick Settings"; clicked => { root.drawer = false; root.quick-settings = true; root.screen = 5; } }
+                    MenuRow { symbol: "↶"; text: "Undo Move"; enabled: root.can-undo; clicked => { root.drawer = false; root.game-action(0); } }
+                    MenuRow { symbol: "?"; text: "Hint / Eval"; clicked => { root.drawer = false; root.game-action(1); } }
+                    MenuRow { symbol: "⇄"; text: "Flip Board"; clicked => { root.drawer = false; root.game-action(2); } }
+                    MenuRow { symbol: "↻"; text: "Restart"; clicked => { root.drawer = false; root.game-action(3); } }
+                    MenuRow { symbol: "▣"; text: "Copy SFEN"; clicked => { clipboard.select-all(); clipboard.copy(); root.drawer = false; root.game-action(4); } }
+                    Rectangle { height: 1px; background: Theme.border; }
+                    Action { text: "Close"; clicked => { root.drawer = false; } }
+                }
+            }
+        }
+    }
 }

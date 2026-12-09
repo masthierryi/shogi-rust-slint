@@ -1,0 +1,78 @@
+export global Theme {
+    in-out property <int> index: 0;
+    out property <[string]> names: ["GitHub Dark", "GitHub Light", "Gruvbox Material Dark", "Gruvbox Material Light", "Adwaita Dark", "Adwaita Light", "Catppuccin Mocha", "Nord", "Solarized Dark", "Solarized Light"];
+    out property <color> page: index == 0 ? #0d1117 : index == 1 ? #f6f8fa : index == 2 ? #1d2021 : index == 3 ? #f9f5d7 : index == 4 ? #242424 : index == 5 ? #f6f5f4 : index == 6 ? #1e1e2e : index == 7 ? #2e3440 : index == 8 ? #002b36 : #fdf6e3;
+    out property <color> surface: index == 0 ? #161b22 : index == 1 ? #ffffff : index == 2 ? #282828 : index == 3 ? #fbf1c7 : index == 4 ? #303030 : index == 5 ? #ffffff : index == 6 ? #181825 : index == 7 ? #3b4252 : index == 8 ? #073642 : #eee8d5;
+    out property <color> elevated: index == 0 ? #21262d : index == 1 ? #eaeef2 : index == 2 ? #36342e : index == 3 ? #eee0b7 : index == 4 ? #3c3c3c : index == 5 ? #ebebeb : index == 6 ? #313244 : index == 7 ? #434c5e : index == 8 ? #10434f : #e5ddc8;
+    out property <color> ink: index == 0 ? #f0f6fc : index == 1 ? #1f2328 : index == 2 ? #ebdbb2 : index == 3 ? #3c3836 : index == 4 ? #f6f5f4 : index == 5 ? #241f31 : index == 6 ? #cdd6f4 : index == 7 ? #eceff4 : index == 8 ? #eee8d5 : #073642;
+    out property <color> muted: index == 0 ? #9da7b3 : index == 1 ? #57606a : index == 2 ? #bdae93 : index == 3 ? #665c54 : index == 4 ? #c0bfbc : index == 5 ? #5e5c64 : index == 6 ? #a6adc8 : index == 7 ? #c4cede : index == 8 ? #a4b4b6 : #53676f;
+    out property <color> accent: index == 0 ? #79c0ff : index == 1 ? #0969da : index == 2 ? #d8a657 : index == 3 ? #8f3f10 : index == 4 ? #99c1f1 : index == 5 ? #1a5fb4 : index == 6 ? #cba6f7 : index == 7 ? #88c0d0 : index == 8 ? #2aa198 : #176d66;
+    out property <color> edge: index == 0 ? #30363d : index == 1 ? #d0d7de : index == 2 ? #504945 : index == 3 ? #c5b48d : index == 4 ? #535353 : index == 5 ? #d0cfd1 : index == 6 ? #45475a : index == 7 ? #4c566a : index == 8 ? #2b535d : #bfb9a6;
+    out property <color> border: edge;
+    out property <bool> dark: index != 1 && index != 3 && index != 5 && index != 9;
+    out property <color> on-accent: dark ? #10171f : #ffffff;
+    out property <length> pad-sm: 8px;
+    out property <length> pad-md: 14px;
+    out property <length> pad-lg: 20px;
+    out property <length> radius-sm: 8px;
+    out property <length> radius-md: 14px;
+    out property <length> radius-lg: 20px;
+}
+
+export component Label inherits Text {
+    color: Theme.ink; vertical-alignment: center; wrap: word-wrap;
+    font-size: 13px;
+}
+export component Heading inherits Label { font-size: 22px; font-weight: 700; }
+export component SectionTitle inherits Label { font-size: 16px; font-weight: 600; }
+export component Note inherits Label { color: Theme.muted; }
+export component Caption inherits Note { font-size: 11px; font-weight: 500; }
+export component Card inherits Rectangle {
+    border-width: 1px; border-color: Theme.border; border-radius: Theme.radius-md;
+    background: Theme.surface;
+}
+export component Panel inherits Card {
+    content := VerticalLayout { padding: Theme.pad-md; spacing: Theme.pad-sm; alignment: start; @children }
+    min-height: content.min-height;
+    preferred-height: content.preferred-height;
+}
+export component Action inherits Rectangle {
+    in property <string> text;
+    in property <bool> active: false;
+    in property <bool> primary: false;
+    in property <bool> enabled: true;
+    in property <length> text-size: 13px;
+    callback clicked;
+    min-width: 30px; height: 44px;
+    border-radius: 10px;
+    border-width: 1px;
+    border-color: root.primary ? Theme.accent : root.active ? Theme.accent : Theme.border;
+    background: root.primary ? (hit.pressed ? Theme.accent.darker(0.16) : hit.has-hover ? Theme.accent.brighter(0.08) : Theme.accent)
+        : hit.pressed ? Theme.border : (hit.has-hover || root.active) ? Theme.elevated : Theme.surface;
+    accessible-role: button;
+    accessible-label: root.text;
+    accessible-action-default => { if (root.enabled) { root.clicked(); } }
+    Label {
+        x: 4px; width: round((parent.width - 8px) / 1px) * 1px; height: parent.height; text: root.text;
+        horizontal-alignment: center; font-size: root.text-size; font-weight: 600;
+        color: !root.enabled ? Theme.muted.with-alpha(0.55) : root.primary ? Theme.on-accent : root.active ? Theme.accent : Theme.ink;
+    }
+    hit := TouchArea { enabled: root.enabled; mouse-cursor: pointer; clicked => { root.clicked(); } }
+}
+export component MenuRow inherits Rectangle {
+    in property <string> text;
+    in property <string> symbol;
+    in property <bool> enabled: true;
+    callback clicked;
+    height: 44px;
+    border-radius: Theme.radius-sm;
+    background: hit.pressed ? Theme.border : hit.has-hover ? Theme.elevated : Theme.surface;
+    accessible-role: button; accessible-label: root.text;
+    accessible-action-default => { if (root.enabled) { root.clicked(); } }
+    HorizontalLayout {
+        padding-left: 8px; spacing: 12px;
+        Label { width: 28px; text: root.symbol; font-size: 18px; horizontal-alignment: center; color: Theme.accent.with-alpha(root.enabled ? 1 : 0.42); }
+        Label { text: root.text; color: root.enabled ? Theme.ink : Theme.muted.with-alpha(0.55); }
+    }
+    hit := TouchArea { enabled: root.enabled; mouse-cursor: pointer; clicked => { root.clicked(); } }
+}

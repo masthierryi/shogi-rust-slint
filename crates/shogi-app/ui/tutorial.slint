@@ -1,0 +1,70 @@
+import { ComboBox, ScrollView } from "std-widgets.slint";
+import { Action, SectionTitle, Label, Note, Panel, Caption, Theme } from "theme.slint";
+import { GameBoard, BoardCell } from "board.slint";
+
+component RuleCard inherits Panel {
+    in property <string> title;
+    in property <string> body;
+    SectionTitle { text: root.title; }
+    Note { text: root.body; }
+}
+export component Tutorial inherits Rectangle {
+    in property <[BoardCell]> cells;
+    in property <string> name;
+    callback preview(int, bool, int);
+    private property <bool> promoted;
+    scroll := ScrollView {
+        width: parent.width; height: parent.height;
+        viewport-height: content.preferred-height;
+        animate viewport-y { duration: 245ms; easing: ease-out; }
+        content := VerticalLayout {
+            width: scroll.visible-width; height: self.preferred-height;
+            spacing: 12px; padding-bottom: 60px;
+            Panel {
+                SectionTitle { text: "Table of contents"; }
+                HorizontalLayout {
+                    spacing: 5px;
+                    Action { text: "Pieces"; clicked => { root.jump(demo.y); } }
+                    Action { text: "Drops"; clicked => { root.jump(drops.y); } }
+                    Action { text: "Promotion"; clicked => { root.jump(promotion.y); } }
+                }
+                HorizontalLayout {
+                    spacing: 5px;
+                    Action { text: "Pawn rules"; clicked => { root.jump(pawns.y); } }
+                    Action { text: "Repetition"; clicked => { root.jump(draws.y); } }
+                }
+            }
+            demo := Panel {
+                SectionTitle { text: "Piece movement"; }
+                Note { text: "Tap the center piece to reveal its legal moves."; }
+                selector := ComboBox {
+                    min-height: 44px; model: ["Pawn", "Lance", "Knight", "Silver", "Gold", "Bishop", "Rook", "King"];
+                    selected => { root.preview(self.current-index, root.promoted, 40); }
+                }
+                HorizontalLayout {
+                    spacing: 5px;
+                    Action { text: "Normal"; active: !root.promoted; clicked => { root.promoted = false; root.preview(selector.current-index, false, 40); } }
+                    Action { text: "Promoted"; active: root.promoted; enabled: selector.current-index != 4 && selector.current-index != 7;
+                        clicked => { root.promoted = true; root.preview(selector.current-index, true, 40); } }
+                }
+                Rectangle {
+                    height: round((max(30px, badge.preferred-height + 10px)) / 1px) * 1px; border-radius: 8px; background: Theme.elevated;
+                    badge := Caption { x: 8px; width: round((parent.width - 16px) / 1px) * 1px; height: parent.height; text: root.name; horizontal-alignment: center; }
+                }
+                GameBoard { height: round((min(340px, root.width * 0.85)) / 1px) * 1px; stands: false; cells: root.cells;
+                    square-pressed(square) => { root.preview(selector.current-index, root.promoted, square); } }
+            }
+            drops := RuleCard { title: "Drops "; body: "A capture goes to your stand in its original form. On a later turn, place it on an empty square instead of moving. A dropped piece starts unpromoted and must have a possible future move."; }
+            promotion := RuleCard { title: "Promotion zone"; body: "The last three ranks are your promotion zone. Eligible pieces may promote when they start or finish a move there. A pawn, lance, or knight must promote if it would have no future move."; }
+            pawns := RuleCard { title: "Two pawns on a file "; body: "You may not drop an unpromoted pawn in a file already containing one of your unpromoted pawns. A promoted pawn does not count."; }
+            RuleCard { title: "Pawn-drop mate "; body: "A pawn drop may give check, but it must leave an escape. Checkmate by moving a pawn that is already on the board is legal."; }
+            draws := RuleCard { title: "Fourfold repetition "; body: "Four occurrences of the same board, hands, and side to move normally end in a draw. A player who checks continuously throughout the repetition loses."; }
+        }
+    }
+    Action {
+        x: round((parent.width - 54px) / 1px) * 1px; y: round((parent.height - 54px) / 1px) * 1px; width: 46px; height: 46px;
+        border-radius: 23px; primary: true; text: "↑"; text-size: 22px;
+        accessible-label: "Back to Top"; clicked => { root.jump(0px); }
+    }
+    function jump(offset: length) { scroll.viewport-y = -min(offset, max(0px, scroll.viewport-height - scroll.visible-height)); }
+}

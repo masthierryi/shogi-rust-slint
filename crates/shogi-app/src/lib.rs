@@ -1,4 +1,182 @@
-﻿slint::include_modules!();
+mod board_view;
+mod session;
+mod store;
+
+use session::Session;
+use slint::{Color, ComponentHandle, Image, Timer, TimerMode};
+use std::{
+    cell::RefCell,
+    path::{Path, PathBuf},
+    rc::Rc,
+    sync::mpsc,
+    thread,
+    time::{Duration, Instant},
+};
+use store::Store;
+
+slint::include_modules!();
+
 pub fn run_app() {
-    AppWindow::new().unwrap().run().unwrap();
+    let root = if cfg!(target_os = "windows") {
+        std::env::var_os("LOCALAPPDATA").map(PathBuf::from)
+    } else if cfg!(target_os = "macos") {
+        std::env::var_os("HOME").map(|p| PathBuf::from(p).join("Library/Application Support"))
+    } else {
+        std::env::var_os("XDG_DATA_HOME")
+            .map(PathBuf::from)
+            .or_else(|| std::env::var_os("HOME").map(|p| PathBuf::from(p).join(".local/share")))
+    };
+    if let Err(error) = launch(root.map(|p| p.join("Shogi"))) {
+        eprintln!("Could not run Shogi: {error}");
+    }
+}
+
+#[cfg(target_os = "android")]
+#[no_mangle]
+pub fn android_main(app: slint::android::AndroidApp) {
+    // android-activity calls this symbol with the Rust ABI.
+    let data = app.internal_data_path();
+    if let Err(error) = slint::android::init(app) {
+        eprintln!("Could not initialize Shogi: {error}");
+        return;
+    }
+    if let Err(error) = launch(data) {
+        eprintln!("Could not run Shogi: {error}");
+    }
+}
+
+fn launch(data: Option<PathBuf>) -> Result<(), slint::PlatformError> {
+    let ui = AppWindow::new()?;
+    let store = data.and_then(|path| match Store::open(&path) {
+        Ok(store) => Some(store),
+        Err(error) => {
+            eprintln!("Could not open offline storage: {error}");
+            None
+        }
+    });
+    let state = Rc::new(RefCell::new(Session::new(store)));
+    state.borrow_mut().home(&ui);
+    if state.borrow().store.is_none() {
+        ui.set_status("Offline puzzle storage is unavailable.".into());
+    }
+    macro_rules! event {
+        ($event:ident, |$session:ident, $view:ident $(, $arg:ident)*| $body:expr) => {{
+            let weak=ui.as_weak();
+            let state=state.clone();
+            ui.$event(move |$($arg),*| {
+                if let Some($view)=weak.upgrade(){
+                    let mut session=state.borrow_mut();
+                    let $session=&mut *session;
+                    $body;
+                }
+            });
+        }};
+    }
+    event!(on_go_home, |state, ui| state.home(&ui));
+    event!(on_browse, |state, ui, tab, index| state.browse(
+        &ui,
+        tab.max(0) as usize,
+        index.max(0) as usize
+    ));
+    event!(on_start_puzzle, |state, ui, tab, index| state
+        .start_puzzles(&ui, tab.max(0) as usize, index.max(0) as usize));
+    event!(on_start_game, |state,
+                           ui,
+                           kind,
+                           side,
+                           level,
+                           clock,
+                           minutes| state
+        .start_game(&ui, kind, side, level, clock, minutes));
+    event!(on_play_square, |state, ui, square| state
+        .square(&ui, square));
+    event!(on_select_hand, |state, ui, top, kind| state
+        .hand(&ui, top, kind));
+    event!(on_choose_promotion, |state, ui, choice| state
+        .promotion(&ui, choice));
+    event!(on_game_action, |state, ui, action| state
+        .action(&ui, action));
+
+    let weak = ui.as_weak();
+    ui.on_preview(move |kind, promote, square| {
+        if let Some(ui) = weak.upgrade() {
+            let (p, name) = board_view::demo(kind.max(0) as usize, promote);
+            let revealed = square == 40;
+            let moves = if revealed {
+                p.legal_moves()
+                    .into_iter()
+                    .filter(|m| m.from == Some(40))
+                    .collect()
+            } else {
+                vec![]
+            };
+            ui.set_tutorial_cells(board_view::cells(&p, false, revealed.then_some(40), &moves));
+            ui.set_tutorial_name(name.into());
+        }
+    });
+
+    let weak = ui.as_weak();
+    ui.global::<Appearance>().on_load_image(move |path| {
+        if let Some(ui) = weak.upgrade() {
+            let appearance = ui.global::<Appearance>();
+            match Image::load_from_path(Path::new(path.trim().trim_matches('"'))) {
+                Ok(image) => {
+                    appearance.set_backdrop(image);
+                    appearance.set_image_status("Backdrop loaded.".into())
+                }
+                Err(_) => appearance.set_image_status("The image could not be opened.".into()),
+            }
+        }
+    });
+    let weak = ui.as_weak();
+    ui.global::<Appearance>().on_clear_image(move || {
+        if let Some(ui) = weak.upgrade() {
+            let appearance = ui.global::<Appearance>();
+            appearance.set_backdrop(Image::default());
+            appearance.set_image_status("".into());
+        }
+    });
+    let weak = ui.as_weak();
+    ui.global::<Appearance>()
+        .on_apply_hex(move |pieces, value| {
+            if let Some(ui) = weak.upgrade() {
+                let appearance = ui.global::<Appearance>();
+                let value = value.trim().trim_start_matches('#');
+                if let Some(rgb) = u32::from_str_radix(value, 16)
+                    .ok()
+                    .filter(|_| value.len() == 6)
+                {
+                    let color = Color::from_argb_encoded(0xff000000 | rgb);
+                    if pieces {
+                        appearance.set_piece_color(color)
+                    } else {
+                        appearance.set_board_color(color)
+                    }
+                    appearance.set_image_status("".into());
+                } else {
+                    appearance
+                        .set_image_status("Enter six hexadecimal digits for the color.".into());
+                }
+            }
+        });
+
+    // The worker publishes monotonic samples. The UI timer drains a one-slot
+    // queue so the event loop cannot accumulate ticks while suspended.
+    let (ticker, ticks) = mpsc::sync_channel(1);
+    thread::spawn(move || loop {
+        thread::sleep(Duration::from_millis(80));
+        if let Err(mpsc::TrySendError::Disconnected(_)) = ticker.try_send(Instant::now()) {
+            break;
+        }
+    });
+    let timer = Timer::default();
+    let weak = ui.as_weak();
+    timer.start(TimerMode::Repeated, Duration::from_millis(90), move || {
+        if ticks.try_recv().is_ok() {
+            if let Some(ui) = weak.upgrade() {
+                state.borrow_mut().tick(&ui, Instant::now())
+            }
+        }
+    });
+    ui.run()
 }

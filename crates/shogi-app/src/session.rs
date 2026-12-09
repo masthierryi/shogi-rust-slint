@@ -1,0 +1,961 @@
+use crate::{
+    board_view::{self, HAND},
+    store::{Puzzle, Store, PATTERNS, PATTERN_LABELS, RANKS},
+    AppWindow,
+};
+use shogi_core_engine::{
+    eval::evaluate, search::best_move, Color, Move, PieceKind, Position, Repetition,
+};
+use std::{
+    sync::{
+        atomic::{AtomicU64, Ordering},
+        mpsc, Arc,
+    },
+    thread,
+    time::{Duration, Instant},
+};
+
+#[derive(Clone, Copy, PartialEq)]
+enum Source {
+    Board(u8),
+    Hand(PieceKind),
+}
+#[derive(Clone, Copy, PartialEq)]
+pub enum Mode {
+    Mate,
+    Challenge,
+    Endgame,
+    Computer,
+    Local,
+}
+#[derive(Clone, Copy)]
+pub enum ClockRule {
+    Off,
+    Fischer,
+    Byoyomi,
+}
+#[derive(Clone)]
+struct Clock {
+    rule: ClockRule,
+    main: [Duration; 2],
+    turn: Instant,
+    stopped: Option<Instant>,
+}
+impl Clock {
+    fn new(rule: ClockRule, minutes: u64) -> Self {
+        Self {
+            rule,
+            main: [Duration::from_secs(minutes * 60); 2],
+            turn: Instant::now(),
+            stopped: None,
+        }
+    }
+    fn remaining(&self, side: Color, current: Color, now: Instant) -> Duration {
+        let extra = if matches!(self.rule, ClockRule::Byoyomi) {
+            Duration::from_secs(30)
+        } else {
+            Duration::ZERO
+        };
+        let elapsed = if side == current {
+            now.saturating_duration_since(self.turn)
+        } else {
+            Duration::ZERO
+        };
+        (self.main[side as usize] + extra).saturating_sub(elapsed)
+    }
+    fn move_played(&mut self, side: Color, now: Instant) {
+        let main = &mut self.main[side as usize];
+        *main = main.saturating_sub(now.saturating_duration_since(self.turn));
+        if matches!(self.rule, ClockRule::Fischer) {
+            *main += Duration::from_secs(5)
+        }
+        self.turn = now;
+    }
+    fn label(&self, current: Color, now: Instant) -> String {
+        if matches!(self.rule, ClockRule::Off) {
+            return String::new();
+        }
+        let now = self.stopped.unwrap_or(now);
+        let time = |side: Color| {
+            let elapsed = if side == current {
+                now.saturating_duration_since(self.turn)
+            } else {
+                Duration::ZERO
+            };
+            let main = self.main[side as usize].saturating_sub(elapsed);
+            let in_period = main.is_zero() && matches!(self.rule, ClockRule::Byoyomi);
+            let left = if in_period {
+                self.remaining(side, current, now)
+            } else {
+                main
+            };
+            let s = left.as_secs() + u64::from(left.subsec_nanos() > 0);
+            let period = if in_period { " (period)" } else { "" };
+            format!(
+                "{} {:02}:{:02}{period}",
+                board_view::name(side),
+                s / 60,
+                s % 60
+            )
+        };
+        format!("{}   ·   {}", time(Color::Sente), time(Color::Gote))
+    }
+}
+struct Challenge {
+    until: Instant,
+    score: i32,
+    streak: i32,
+    ended: bool,
+}
+struct Job {
+    ticket: u64,
+    position: Position,
+    level: u8,
+    hint: bool,
+}
+struct Reply {
+    ticket: u64,
+    action: Option<Move>,
+    hint: bool,
+}
+struct Worker {
+    ticket: Arc<AtomicU64>,
+    jobs: mpsc::Sender<Job>,
+    replies: mpsc::Receiver<Reply>,
+}
+impl Worker {
+    fn new() -> Self {
+        let (jobs, queue) = mpsc::channel::<Job>();
+        let (done, replies) = mpsc::channel();
+        let ticket = Arc::new(AtomicU64::new(0));
+        let active = ticket.clone();
+        thread::spawn(move || {
+            while let Ok(job) = queue.recv() {
+                if job.ticket != active.load(Ordering::Relaxed) {
+                    continue;
+                }
+                let action = best_move(&job.position, job.level);
+                if done
+                    .send(Reply {
+                        ticket: job.ticket,
+                        action,
+                        hint: job.hint,
+                    })
+                    .is_err()
+                {
+                    break;
+                }
+            }
+        });
+        Self {
+            ticket,
+            jobs,
+            replies,
+        }
+    }
+    fn cancel(&self) {
+        self.ticket.fetch_add(1, Ordering::Relaxed);
+    }
+    fn submit(&self, position: Position, level: u8, hint: bool) {
+        self.cancel();
+        let _ = self.jobs.send(Job {
+            ticket: self.ticket.load(Ordering::Relaxed),
+            position,
+            level,
+            hint,
+        });
+    }
+}
+struct Snapshot {
+    action: Move,
+    position: Position,
+    clock: Clock,
+    cursor: usize,
+}
+
+pub struct Session {
+    pub store: Option<Store>,
+    mode: Mode,
+    position: Position,
+    initial: Position,
+    puzzle_pool: Vec<Puzzle>,
+    puzzle_index: usize,
+    pool_key: Option<(usize, usize)>,
+    line_cursor: usize,
+    clean: bool,
+    completed: bool,
+    ended: bool,
+    source: Option<Source>,
+    legal: Vec<Move>,
+    targets: Vec<Move>,
+    pending: Vec<Move>,
+    undo: Vec<Snapshot>,
+    human: Color,
+    level: u8,
+    alternate: bool,
+    flipped: bool,
+    initial_flip: bool,
+    clock: Clock,
+    initial_clock: Clock,
+    challenge: Option<Challenge>,
+    worker: Worker,
+    thinking: bool,
+    notice: String,
+}
+impl Session {
+    pub fn new(store: Option<Store>) -> Self {
+        let p = Position::default();
+        let clock = Clock::new(ClockRule::Off, 0);
+        Self {
+            store,
+            mode: Mode::Local,
+            position: p.clone(),
+            initial: p,
+            puzzle_pool: vec![],
+            puzzle_index: 0,
+            pool_key: None,
+            line_cursor: 0,
+            clean: true,
+            completed: false,
+            ended: false,
+            source: None,
+            legal: vec![],
+            targets: vec![],
+            pending: vec![],
+            undo: vec![],
+            human: Color::Sente,
+            level: 4,
+            alternate: false,
+            flipped: false,
+            initial_flip: false,
+            clock: clock.clone(),
+            initial_clock: clock,
+            challenge: None,
+            worker: Worker::new(),
+            thinking: false,
+            notice: String::new(),
+        }
+    }
+    pub fn home(&mut self, ui: &AppWindow) {
+        self.stop_challenge();
+        self.challenge = None;
+        self.worker.cancel();
+        self.thinking = false;
+        self.clear_selection();
+        self.pool_key = None;
+        self.notice.clear();
+        self.best(ui);
+        self.browse(ui, 0, 0);
+        let [solves, streak, today_wins, today_losses, wins, losses] =
+            self.store.as_ref().map_or([0; 6], Store::dashboard);
+        ui.set_today_solved(format!("Today Solved: {solves}").into());
+        ui.set_daily_streak(format!("Day Streak: {streak}").into());
+        ui.set_win_loss(
+            format!("Today W-L: {today_wins}-{today_losses}  ·  Total W-L: {wins}-{losses}").into(),
+        );
+        ui.set_challenge_finished(false);
+        ui.set_drawer(false);
+        ui.set_confirm_home(false);
+        ui.set_promote_choice(false);
+        ui.set_screen(0);
+    }
+    fn best(&self, ui: &AppWindow) {
+        let best = self.store.as_ref().map_or(0, |db| db.get("challenge-best"));
+        ui.set_best_record(format!("Best score: {best} · 60 seconds").into());
+    }
+    pub fn browse(&self, ui: &AppWindow, tab: usize, index: usize) {
+        let (rank, score) = self.store.as_ref().map_or((0, 0), |db| {
+            (db.get("rank_tier").clamp(0, 17), db.get("rank_progress"))
+        });
+        ui.set_rank_progress(score as f32 / 100.0);
+        ui.set_rank_progress_label(format!("{} · {score}% progress", RANKS[rank as usize]).into());
+        let pattern = (tab == 2).then(|| PATTERNS[index.min(PATTERNS.len() - 1)]);
+        let rows = [1, 3, 5, 7, 9]
+            .into_iter()
+            .map(|plies| {
+                let (count, accuracy) = self
+                    .store
+                    .as_ref()
+                    .map_or((0, None), |db| db.mode_accuracy(plies, pattern));
+                let accuracy = accuracy.map_or_else(|| "—".into(), |percent| format!("{percent}%"));
+                format!("{plies}  ·  {count} solved  ·  {accuracy}").into()
+            })
+            .collect();
+        ui.set_puzzle_accuracy(board_view::model(rows));
+        if tab < 5 {
+            ui.set_status("".into())
+        }
+    }
+    pub fn start_game(
+        &mut self,
+        ui: &AppWindow,
+        kind: i32,
+        side: i32,
+        level: i32,
+        clock: i32,
+        minutes: i32,
+    ) {
+        self.mode = if kind == 0 {
+            Mode::Computer
+        } else {
+            Mode::Local
+        };
+        self.human = if kind == 0 && side == 1 {
+            Color::Gote
+        } else {
+            Color::Sente
+        };
+        self.level = level.clamp(1, 9) as u8;
+        self.alternate = kind == 1 && side == 1;
+        self.initial_flip = self.human == Color::Gote;
+        let rule = match clock {
+            1 => ClockRule::Fischer,
+            2 => ClockRule::Byoyomi,
+            _ => ClockRule::Off,
+        };
+        self.initial_clock = Clock::new(rule, [1, 3, 5, 10, 15][minutes.clamp(0, 4) as usize]);
+        self.challenge = None;
+        self.initial = Position::default();
+        self.reset(ui);
+    }
+    pub fn start_puzzles(&mut self, ui: &AppWindow, tab: usize, index: usize) {
+        let rows = self
+            .store
+            .as_ref()
+            .and_then(|db| db.puzzles(tab, index).ok());
+        let Some(rows) = rows.filter(|r| !r.is_empty()) else {
+            ui.set_status("No offline puzzles are available for this selection.".into());
+            return;
+        };
+        self.puzzle_index = 0;
+        self.puzzle_pool = rows;
+        self.pool_key = Some((tab, index));
+        ui.set_drawer(false);
+        ui.set_confirm_home(false);
+        self.challenge = (tab == 5).then(|| Challenge {
+            until: Instant::now() + Duration::from_secs(60),
+            score: 0,
+            streak: 0,
+            ended: false,
+        });
+        self.load_puzzle(ui);
+    }
+    fn puzzle(&self) -> Option<&Puzzle> {
+        matches!(self.mode, Mode::Mate | Mode::Challenge | Mode::Endgame)
+            .then(|| self.puzzle_pool.get(self.puzzle_index))
+            .flatten()
+    }
+    fn load_puzzle(&mut self, ui: &AppWindow) {
+        let puzzle = &self.puzzle_pool[self.puzzle_index];
+        let Ok(position) = Position::from_sfen(&puzzle.sfen) else {
+            ui.set_status("The puzzle position could not be loaded.".into());
+            return;
+        };
+        self.mode = if self.challenge.is_some() {
+            Mode::Challenge
+        } else if puzzle.line.is_empty() {
+            Mode::Endgame
+        } else {
+            Mode::Mate
+        };
+        self.human = position.side_to_move;
+        self.level = 5;
+        self.alternate = false;
+        self.initial_flip = self.human == Color::Gote;
+        self.initial = position;
+        self.initial_clock = Clock::new(ClockRule::Off, 0);
+        self.reset(ui);
+    }
+    fn reset(&mut self, ui: &AppWindow) {
+        self.worker.cancel();
+        self.thinking = false;
+        self.position = self.initial.clone();
+        self.clock = self.initial_clock.clone();
+        self.clock.turn = Instant::now();
+        self.flipped = self.initial_flip;
+        self.undo.clear();
+        self.line_cursor = 0;
+        self.clean = true;
+        self.completed = false;
+        self.ended = false;
+        self.notice.clear();
+        self.clear_selection();
+        self.legal = self.position.legal_moves();
+        ui.set_screen(3);
+        self.schedule();
+        self.render(ui);
+    }
+    fn clear_selection(&mut self) {
+        self.source = None;
+        self.targets.clear();
+        self.pending.clear();
+    }
+    fn selects(&mut self, source: Source) {
+        if self.source == Some(source) {
+            self.clear_selection();
+            return;
+        }
+        self.source = Some(source);
+        self.targets = self
+            .legal
+            .iter()
+            .copied()
+            .filter(|m| match source {
+                Source::Board(s) => m.from == Some(s),
+                Source::Hand(k) => m.from.is_none() && m.piece == k,
+            })
+            .collect();
+    }
+    fn can_play(&self) -> bool {
+        !self.ended
+            && !self.completed
+            && (self.mode == Mode::Local || self.position.side_to_move == self.human)
+    }
+    pub fn square(&mut self, ui: &AppWindow, square: i32) {
+        if !self.can_play() || !(0..81).contains(&square) {
+            return;
+        }
+        let square = square as u8;
+        let choices: Vec<_> = self
+            .targets
+            .iter()
+            .filter(|m| m.to == square)
+            .copied()
+            .collect();
+        match choices.as_slice() {
+            [action] => self.human_move(ui, *action),
+            [_, _] => {
+                self.pending = choices;
+                self.render(ui)
+            }
+            _ => {
+                if self
+                    .position
+                    .piece_at(square)
+                    .is_some_and(|(c, _)| c == self.position.side_to_move)
+                {
+                    self.selects(Source::Board(square))
+                } else if self.source.is_some() && matches!(self.mode, Mode::Mate | Mode::Challenge)
+                {
+                    self.notice = "That move is not legal. Try again.".into();
+                    self.clear_selection()
+                } else {
+                    self.clear_selection()
+                }
+                self.render(ui)
+            }
+        }
+    }
+    pub fn hand(&mut self, ui: &AppWindow, top: bool, index: i32) {
+        let color = if top ^ self.flipped {
+            Color::Gote
+        } else {
+            Color::Sente
+        };
+        let Some(&k) = HAND.get(index as usize) else {
+            return;
+        };
+        if self.can_play() && color == self.position.side_to_move {
+            self.selects(Source::Hand(k));
+            self.render(ui)
+        }
+    }
+    pub fn promotion(&mut self, ui: &AppWindow, choice: i32) {
+        let selected = (choice >= 0)
+            .then(|| {
+                self.pending
+                    .iter()
+                    .find(|m| m.promote == (choice > 0))
+                    .copied()
+            })
+            .flatten();
+        self.pending.clear();
+        if let Some(action) = selected {
+            self.human_move(ui, action)
+        } else {
+            self.render(ui)
+        }
+    }
+    fn record(&mut self, result: &str, change: i32) {
+        if let Some(db) = &self.store {
+            if db.record(self.puzzle(), result, change).is_err() {
+                self.notice = "Progress could not be saved.".into();
+            }
+        }
+    }
+    fn penalty(&mut self, result: &str) {
+        self.clean = false;
+        if let Some(rush) = &mut self.challenge {
+            rush.streak = 0;
+        }
+        self.record(result, -8);
+    }
+    fn human_move(&mut self, ui: &AppWindow, action: Move) {
+        self.check_time(Instant::now());
+        if !self.can_play() {
+            self.render(ui);
+            return;
+        }
+        if matches!(self.mode, Mode::Mate | Mode::Challenge) {
+            let correct = self
+                .puzzle()
+                .and_then(|p| p.line.get(self.line_cursor))
+                .is_some_and(|m| *m == action.to_usi());
+            let one_move = self.puzzle().is_some_and(|p| p.plies == 1);
+            self.push(action);
+            let immediate_mate =
+                self.legal.is_empty() && self.position.in_check(self.position.side_to_move);
+            if !correct && !(one_move && immediate_mate) {
+                let defense = self.legal.iter().copied().max_by_key(|reply| {
+                    (
+                        reply.to == action.to,
+                        reply.piece == PieceKind::King,
+                        self.position.piece_at(reply.to).is_some(),
+                    )
+                });
+                if let Some(reply) = defense {
+                    self.push(reply);
+                }
+                self.ended = true;
+                self.penalty("loss");
+                self.notice = "Wrong Move — King Escapes!".into();
+                self.render(ui);
+                return;
+            }
+            self.line_cursor += 1;
+            let defense = self
+                .puzzle()
+                .and_then(|p| p.line.get(self.line_cursor))
+                .cloned();
+            if let Some(defense) = defense {
+                match self.position.parse_usi(&defense) {
+                    Ok(reply) => {
+                        self.push(reply);
+                        self.line_cursor += 1;
+                    }
+                    Err(_) => {
+                        self.ended = true;
+                        self.notice = "The stored defense is invalid.".into();
+                    }
+                }
+            } else {
+                self.completed = true;
+                self.record("win", if self.clean { 12 } else { 0 });
+                if let Some(rush) = &mut self.challenge {
+                    rush.score += 1;
+                    rush.streak += 1;
+                    if let Some(db) = &self.store {
+                        if rush.score > db.get("challenge-best")
+                            && db.save("challenge-best", rush.score).is_err()
+                        {
+                            self.notice = "Best score could not be saved.".into();
+                        }
+                    }
+                    if !self.notice.contains("could not be saved") {
+                        self.notice = "Solved.".into()
+                    }
+                    self.next(ui);
+                    return;
+                }
+                if !self.notice.contains("could not be saved") {
+                    self.notice = "Solved.".into()
+                }
+            }
+        } else {
+            self.push(action);
+            self.finish_game();
+            self.schedule()
+        }
+        self.render(ui);
+    }
+    fn push(&mut self, action: Move) {
+        let snapshot = Snapshot {
+            action,
+            position: self.position.clone(),
+            clock: self.clock.clone(),
+            cursor: self.line_cursor,
+        };
+        if self.position.play(action).is_err() {
+            return;
+        }
+        self.worker.cancel();
+        self.undo.push(snapshot);
+        self.clock
+            .move_played(self.position.side_to_move.opposite(), Instant::now());
+        if self.alternate {
+            self.flipped = !self.flipped
+        }
+        self.notice.clear();
+        self.clear_selection();
+        self.legal = self.position.legal_moves();
+    }
+    fn finish_game(&mut self) {
+        let winner = if let Some(repeat) = self.position.repetition() {
+            match repeat {
+                Repetition::Draw => {
+                    self.ended = true;
+                    self.clock.stopped = Some(Instant::now());
+                    self.notice = "Draw by fourfold repetition.".into();
+                    return;
+                }
+                Repetition::PerpetualCheckLoss(side) => {
+                    self.notice = "Perpetual check. ".into();
+                    side.opposite()
+                }
+            }
+        } else if self.legal.is_empty() {
+            self.position.side_to_move.opposite()
+        } else {
+            return;
+        };
+        self.ended = true;
+        self.clock.stopped = Some(Instant::now());
+        self.notice
+            .push_str(&format!("{} wins.", board_view::name(winner)));
+        if self.mode == Mode::Computer {
+            self.record(if winner == self.human { "win" } else { "loss" }, 0);
+        }
+        if self.mode == Mode::Endgame && winner != self.human {
+            self.penalty("loss");
+        }
+        if self.mode == Mode::Endgame && winner == self.human {
+            self.completed = true;
+            self.record("win", if self.clean { 12 } else { 0 });
+        }
+    }
+    fn schedule(&mut self) {
+        if !self.ended
+            && matches!(self.mode, Mode::Computer | Mode::Endgame)
+            && self.position.side_to_move != self.human
+        {
+            self.thinking = true;
+            self.worker.submit(self.position.clone(), self.level, false)
+        }
+    }
+    fn stop_challenge(&mut self) {
+        if let Some(rush) = &mut self.challenge {
+            rush.ended = true;
+        }
+    }
+    fn next(&mut self, ui: &AppWindow) {
+        if self.puzzle_pool.is_empty() || self.challenge.as_ref().is_some_and(|rush| rush.ended) {
+            return;
+        }
+        self.puzzle_index += 1;
+        if self.puzzle_index == self.puzzle_pool.len() {
+            let Some((tab, filter)) = self.pool_key else {
+                return;
+            };
+            if let Some(rows) = self
+                .store
+                .as_ref()
+                .and_then(|db| db.puzzles(tab, filter).ok())
+                .filter(|r| !r.is_empty())
+            {
+                self.puzzle_pool = rows;
+            }
+            self.puzzle_index = 0;
+        }
+        self.load_puzzle(ui);
+    }
+    pub fn action(&mut self, ui: &AppWindow, action: i32) {
+        self.check_time(Instant::now());
+        match action {
+            0 if !matches!(self.mode, Mode::Challenge) && !self.undo.is_empty() => {
+                self.worker.cancel();
+                self.thinking = false;
+                while let Some(snapshot) = self.undo.pop() {
+                    self.position = snapshot.position;
+                    self.clock = snapshot.clock;
+                    self.line_cursor = snapshot.cursor;
+                    if self.alternate {
+                        self.flipped = !self.flipped
+                    }
+                    if self.mode == Mode::Local || self.position.side_to_move == self.human {
+                        break;
+                    }
+                }
+                self.clock.turn = Instant::now();
+                self.ended = false;
+                self.completed = false;
+                self.clean = false;
+                self.notice.clear();
+                self.legal = self.position.legal_moves();
+                self.clear_selection();
+                self.schedule();
+            }
+            1 if self.can_play() => {
+                if let Some(word) = self
+                    .puzzle()
+                    .and_then(|p| p.line.get(self.line_cursor))
+                    .cloned()
+                {
+                    self.penalty("hint");
+                    self.notice = format!("Hint: {}", numeric_move(&word));
+                    if let Ok(action) = self.position.parse_usi(&word) {
+                        self.clear_selection();
+                        self.selects(
+                            action
+                                .from
+                                .map_or(Source::Hand(action.piece), Source::Board),
+                        );
+                    }
+                } else {
+                    if self.mode == Mode::Endgame {
+                        self.penalty("hint")
+                    }
+                    self.notice = format!(
+                        "Evaluation: {:+} centipawns for {}. Finding a hint…",
+                        evaluate(&self.position),
+                        board_view::name(self.position.side_to_move)
+                    );
+                    self.worker.submit(self.position.clone(), 3, true)
+                }
+            }
+            2 => self.flipped = !self.flipped,
+            3 if self.mode != Mode::Challenge => {
+                self.reset(ui);
+                return;
+            }
+            3 => self.notice = "The challenge clock keeps running.".into(),
+            4 => self.notice = "SFEN copied.".into(),
+            5 if self.completed || (self.ended && self.puzzle().is_some()) => {
+                self.next(ui);
+                return;
+            }
+            6 if self.ended
+                && !self.completed
+                && matches!(self.mode, Mode::Mate | Mode::Challenge)
+                && !self.challenge.as_ref().is_some_and(|rush| rush.ended) =>
+            {
+                self.reset(ui);
+                self.clean = false;
+                return;
+            }
+            7 if self.completed && self.mode == Mode::Mate => {
+                if let Some(index) = self
+                    .puzzle()
+                    .and_then(|p| PATTERNS.iter().position(|tag| *tag == p.pattern))
+                {
+                    self.start_puzzles(ui, 2, index);
+                    return;
+                }
+            }
+            _ => {}
+        }
+        self.render(ui)
+    }
+    fn check_time(&mut self, now: Instant) {
+        if self
+            .challenge
+            .as_ref()
+            .is_some_and(|rush| !rush.ended && now >= rush.until)
+        {
+            self.stop_challenge();
+            self.ended = true;
+            self.clear_selection();
+            self.notice = "Time is up.".into();
+        } else if !self.ended
+            && !matches!(self.clock.rule, ClockRule::Off)
+            && self
+                .clock
+                .remaining(self.position.side_to_move, self.position.side_to_move, now)
+                .is_zero()
+        {
+            self.ended = true;
+            self.clock.stopped = Some(now);
+            self.thinking = false;
+            self.worker.cancel();
+            self.clear_selection();
+            if self.mode == Mode::Computer {
+                let result = if self.position.side_to_move == self.human {
+                    "loss"
+                } else {
+                    "win"
+                };
+                self.record(result, 0);
+            }
+            self.notice = format!(
+                "Time is up. {} wins.",
+                board_view::name(self.position.side_to_move.opposite())
+            );
+        }
+    }
+    pub fn tick(&mut self, ui: &AppWindow, now: Instant) {
+        if ui.get_screen() != 3 && ui.get_screen() != 5 {
+            return;
+        }
+        let was_ended = self.ended;
+        self.check_time(now);
+        let mut refresh = was_ended != self.ended;
+        while let Ok(reply) = self.worker.replies.try_recv() {
+            if reply.ticket != self.worker.ticket.load(Ordering::Relaxed) || self.ended {
+                continue;
+            }
+            if reply.hint {
+                if let Some(action) = reply.action.filter(|a| self.legal.contains(a)) {
+                    self.notice = format!(
+                        "Hint: {} · Evaluation: {:+} centipawns",
+                        numeric_move(&action.to_usi()),
+                        evaluate(&self.position)
+                    );
+                    self.clear_selection();
+                    self.selects(
+                        action
+                            .from
+                            .map_or(Source::Hand(action.piece), Source::Board),
+                    );
+                }
+            } else {
+                self.thinking = false;
+                if let Some(action) = reply.action {
+                    self.push(action);
+                    self.finish_game()
+                }
+            }
+            refresh = true;
+        }
+        if refresh {
+            self.render(ui)
+        } else {
+            self.render_time(ui, now)
+        }
+    }
+    fn render_time(&self, ui: &AppWindow, now: Instant) {
+        let finished = self.challenge.as_ref().filter(|rush| rush.ended);
+        if ui.get_challenge_finished() != finished.is_some() {
+            ui.set_challenge_finished(finished.is_some());
+            if let Some(rush) = finished {
+                ui.set_challenge_result(
+                    format!("Final score: {}  ·  Streak: {}", rush.score, rush.streak).into(),
+                );
+            }
+        }
+        ui.set_clocks(self.clock.label(self.position.side_to_move, now).into());
+        ui.set_challenge(
+            self.challenge
+                .as_ref()
+                .map_or_else(String::new, |rush| {
+                    let left = rush.until.saturating_duration_since(now);
+                    let s = if rush.ended {
+                        0
+                    } else {
+                        left.as_secs() + u64::from(left.subsec_nanos() > 0)
+                    };
+                    let best = self.store.as_ref().map_or(0, |db| db.get("challenge-best"));
+                    format!(
+                        "{:02}:{:02}   ·   Score {}   ·   Streak {}   ·   Best {best}",
+                        s / 60,
+                        s % 60,
+                        rush.score,
+                        rush.streak
+                    )
+                })
+                .into(),
+        );
+    }
+    fn render(&self, ui: &AppWindow) {
+        let last = self.undo.last().map(|snapshot| snapshot.action);
+        ui.set_last_from(last.and_then(|action| action.from).map_or(-1, i32::from));
+        ui.set_last_to(last.map_or(-1, |action| i32::from(action.to)));
+        let selected = match self.source {
+            Some(Source::Board(s)) => Some(s),
+            _ => None,
+        };
+        let top = if self.flipped {
+            Color::Sente
+        } else {
+            Color::Gote
+        };
+        ui.set_cells(board_view::cells(
+            &self.position,
+            self.flipped,
+            selected,
+            &self.targets,
+        ));
+        let hand_selection = |c| match self.source {
+            Some(Source::Hand(k)) if c == self.position.side_to_move => Some(k),
+            _ => None,
+        };
+        ui.set_top_hand(board_view::hand(
+            &self.position,
+            top,
+            true,
+            hand_selection(top),
+        ));
+        ui.set_bottom_hand(board_view::hand(
+            &self.position,
+            top.opposite(),
+            false,
+            hand_selection(top.opposite()),
+        ));
+        ui.set_flipped(self.flipped);
+        ui.set_promote_choice(!self.pending.is_empty());
+        ui.set_sfen(self.position.to_sfen().into());
+        let wrong = self.ended
+            && !self.completed
+            && matches!(self.mode, Mode::Mate | Mode::Challenge)
+            && !self.challenge.as_ref().is_some_and(|rush| rush.ended);
+        ui.set_can_advance(wrong || (self.completed && self.mode != Mode::Challenge));
+        ui.set_can_retry(wrong);
+        ui.set_can_more(self.completed && self.mode == Mode::Mate);
+        ui.set_can_undo(!self.undo.is_empty() && self.mode != Mode::Challenge);
+        ui.set_session_title(
+            match self.mode {
+                Mode::Mate => "Mate Puzzle",
+                Mode::Challenge => "1-Minute Challenge",
+                Mode::Endgame => "Endgame",
+                Mode::Computer => "Play vs AI",
+                Mode::Local => "Local Match",
+            }
+            .into(),
+        );
+        ui.set_puzzle_info(
+            self.puzzle()
+                .map_or_else(String::new, |p| {
+                    let pattern = PATTERNS
+                        .iter()
+                        .position(|tag| *tag == p.pattern)
+                        .map_or("", |i| PATTERN_LABELS[i]);
+                    if self.mode == Mode::Endgame {
+                        format!("Convert the winning position · {pattern}")
+                    } else {
+                        format!("Mate in {} · {pattern}", p.plies)
+                    }
+                })
+                .into(),
+        );
+        ui.set_status(
+            if !self.notice.is_empty() {
+                self.notice.clone()
+            } else if self.thinking {
+                "AI is thinking…".into()
+            } else {
+                let turn = self.position.side_to_move;
+                format!(
+                    "{} to move{}",
+                    board_view::name(turn),
+                    if self.position.in_check(turn) {
+                        " · Check"
+                    } else {
+                        ""
+                    }
+                )
+            }
+            .into(),
+        );
+        self.render_time(ui, Instant::now())
+    }
+}
+
+fn numeric_move(usi: &str) -> String {
+    let square = |bytes: &[u8]| format!("{}{}", char::from(bytes[0]), bytes[1] - b'a' + 1);
+    let bytes = usi.as_bytes();
+    let destination = square(&bytes[2..4]);
+    if bytes[1] == b'*' {
+        format!("{} drop on {destination}", char::from(bytes[0]))
+    } else {
+        let promotion = if bytes.len() == 5 { " (promote)" } else { "" };
+        format!("{} to {destination}{promotion}", square(&bytes[..2]))
+    }
+}

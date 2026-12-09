@@ -1,0 +1,44 @@
+import { Theme } from "theme.slint";
+export global Appearance {
+    in-out property <int> style: 0;
+    in-out property <color> board-color: #d6ac70;
+    in-out property <color> normal-ink: #272018;
+    in-out property <color> promoted-ink: #a02b25;
+    in-out property <color> piece-color: #f3d29c;
+    in-out property <int> board-texture: 1;
+    in-out property <int> piece-texture: 1;
+    in-out property <float> board-opacity: 0.75;
+    in-out property <float> piece-opacity: 0.75;
+    in-out property <float> board-dim: 0.22;
+    in-out property <float> piece-dim: 0.12;
+    in-out property <image> backdrop;
+    in-out property <string> image-status;
+    callback load-image(string);
+    callback clear-image;
+    callback apply-hex(bool, string);
+    out property <[string]> textures: ["Solid", "Wood", "Brushed Steel", "Frosted Glass", "Transparent"];
+}
+
+export component BoardSurface inherits Rectangle {
+    private property <color> wood: Appearance.board-color;
+    private property <int> finish: Appearance.board-texture;
+    background: Theme.surface;
+        if root.finish >= 3 : Image { width: parent.width; height: parent.height; source: Appearance.backdrop; image-fit: cover; }
+        if root.finish == 4 : Rectangle { background: #000000.with-alpha(Appearance.board-dim); }
+        Rectangle {
+            background: root.finish == 0 ? root.wood :
+                        root.finish == 1 ? @linear-gradient(95deg, root.wood.darker(0.14), root.wood.brighter(0.10) 28%, root.wood 47%, root.wood.darker(0.07) 50%, root.wood.brighter(0.13) 79%, root.wood) :
+                        root.finish == 2 ? @linear-gradient(180deg, root.wood.brighter(0.4), root.wood.darker(0.19) 27%, root.wood.brighter(0.31) 48%, root.wood 76%, root.wood.darker(0.13)) :
+                        root.finish == 3 ? @linear-gradient(147deg, #ffffff.with-alpha(Appearance.board-opacity * 0.85), root.wood.with-alpha(Appearance.board-opacity * 0.45), root.wood.with-alpha(Appearance.board-opacity)) :
+                        root.wood.with-alpha(Appearance.board-opacity);
+        }
+        for line[i] in 32 : Rectangle {
+            visible: root.finish == 1 || root.finish == 2;
+            x: round((root.finish == 1 ? i * parent.width / 32 : 0px) / 1px) * 1px;
+            y: round((root.finish == 2 ? i * parent.height / 32 : 0px) / 1px) * 1px;
+            width: round((root.finish == 1 ? 1px : parent.width) / 1px) * 1px;
+            height: round((root.finish == 2 ? 1px : parent.height) / 1px) * 1px;
+            background: mod(i, 3) == 0 ? #ffffff22 : #4c32161b;
+        }
+
+}
