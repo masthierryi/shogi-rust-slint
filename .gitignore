@@ -1,0 +1,7 @@
+﻿/target
+**/*.rs.bk
+*.apk
+*.aab
+android/.gradle/
+android/build/
+android/app/build/

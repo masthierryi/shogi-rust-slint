@@ -1,0 +1,12 @@
+﻿[package]
+name = "shogi-app"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+shogi-core-engine = { path = "../shogi-core-engine" }
+slint = "1.9"
+rusqlite = { version = "0.32", features = ["bundled"] }
+
+[build-dependencies]
+slint-build = "1.9"

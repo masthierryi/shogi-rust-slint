@@ -1,0 +1,12 @@
+﻿[workspace]
+resolver = "2"
+members = [
+    "crates/shogi-core-engine",
+    "crates/shogi-app",
+]
+
+[profile.release]
+opt-level = "z"
+lto = true
+codegen-units = 1
+strip = true
