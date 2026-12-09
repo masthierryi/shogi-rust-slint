@@ -28,6 +28,10 @@ jobs:
           distribution: temurin
           java-version: '17'
 
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.10.2'
@@ -45,7 +49,11 @@ jobs:
           rustup target add aarch64-linux-android armv7-linux-androideabi
 
       - name: Build and verify signed release APK
+        env:
+          # The 32-bit target builds Skia from source. Use the runner's native Ninja.
+          SKIA_NINJA_COMMAND: ninja
         run: |
+          ninja --version
           gradle -p android :app:assembleRelease
           apk=android/app/build/outputs/apk/release/app-release.apk
           "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --min-sdk-version 24 "$apk"
