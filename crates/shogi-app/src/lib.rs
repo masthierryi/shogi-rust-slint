@@ -1,12 +1,14 @@
 mod board_view;
+mod picker;
+mod preferences;
 mod session;
 mod store;
 
 use session::Session;
 use slint::{Color, ComponentHandle, Image, Timer, TimerMode};
 use std::{
-    cell::RefCell,
-    path::{Path, PathBuf},
+    cell::{Cell, RefCell},
+    path::PathBuf,
     rc::Rc,
     sync::mpsc,
     thread,
@@ -36,17 +38,24 @@ pub fn run_app() {
 pub fn android_main(app: slint::android::AndroidApp) {
     // android-activity calls this symbol with the Rust ABI.
     let data = app.internal_data_path();
-    if let Err(error) = slint::android::init(app) {
+    if let Err(error) = slint::android::init(app.clone()) {
         eprintln!("Could not initialize Shogi: {error}");
         return;
     }
-    if let Err(error) = launch(data) {
+    if let Err(error) = launch(data, app) {
         eprintln!("Could not run Shogi: {error}");
     }
 }
 
-fn launch(data: Option<PathBuf>) -> Result<(), slint::PlatformError> {
+fn launch(
+    data: Option<PathBuf>,
+    #[cfg(target_os = "android")] app: slint::android::AndroidApp,
+) -> Result<(), slint::PlatformError> {
     let ui = AppWindow::new()?;
+    let preferences = Rc::new(RefCell::new(preferences::Preferences::open(
+        &ui,
+        data.clone(),
+    )));
     let store = data.and_then(|path| match Store::open(&path) {
         Ok(store) => Some(store),
         Err(error) => {
@@ -115,25 +124,25 @@ fn launch(data: Option<PathBuf>) -> Result<(), slint::PlatformError> {
         }
     });
 
-    let weak = ui.as_weak();
-    ui.global::<Appearance>().on_load_image(move |path| {
-        if let Some(ui) = weak.upgrade() {
-            let appearance = ui.global::<Appearance>();
-            match Image::load_from_path(Path::new(path.trim().trim_matches('"'))) {
-                Ok(image) => {
-                    appearance.set_backdrop(image);
-                    appearance.set_image_status("Backdrop loaded.".into())
-                }
-                Err(_) => appearance.set_image_status("The image could not be opened.".into()),
-            }
+    let (selected, selections) = mpsc::channel();
+    let picking = Rc::new(Cell::new(false));
+    let busy = picking.clone();
+    ui.global::<Appearance>().on_choose_image(move || {
+        if !busy.replace(true) {
+            #[cfg(not(target_os = "android"))]
+            picker::open(selected.clone());
+            #[cfg(target_os = "android")]
+            picker::open(&app, selected.clone());
         }
     });
     let weak = ui.as_weak();
+    let clear_preferences = preferences.clone();
     ui.global::<Appearance>().on_clear_image(move || {
         if let Some(ui) = weak.upgrade() {
             let appearance = ui.global::<Appearance>();
             appearance.set_backdrop(Image::default());
             appearance.set_image_status("".into());
+            clear_preferences.borrow_mut().save_with_feedback(&ui);
         }
     });
     let weak = ui.as_weak();
@@ -171,12 +180,20 @@ fn launch(data: Option<PathBuf>) -> Result<(), slint::PlatformError> {
     });
     let timer = Timer::default();
     let weak = ui.as_weak();
+    let runtime_preferences = preferences.clone();
     timer.start(TimerMode::Repeated, Duration::from_millis(90), move || {
         if ticks.try_recv().is_ok() {
             if let Some(ui) = weak.upgrade() {
-                state.borrow_mut().tick(&ui, Instant::now())
+                state.borrow_mut().tick(&ui, Instant::now());
+                if let Ok(selection) = selections.try_recv() {
+                    picking.set(false);
+                    runtime_preferences.borrow_mut().selection(&ui, selection);
+                }
+                runtime_preferences.borrow_mut().save_with_feedback(&ui);
             }
         }
     });
-    ui.run()
+    let result = ui.run();
+    preferences.borrow_mut().save_with_feedback(&ui);
+    result
 }

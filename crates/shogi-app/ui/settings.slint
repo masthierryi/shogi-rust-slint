@@ -1,4 +1,5 @@
-import { ComboBox, Slider, LineEdit, Palette } from "std-widgets.slint";
+import { Slider, LineEdit } from "std-widgets.slint";
+import { PageScroll, ChoiceBox } from "scroll.slint";
 import { Theme, Label, SectionTitle, Note, Action, Panel, Caption } from "theme.slint";
 
 import { Appearance, BoardSurface } from "appearance.slint";
@@ -66,7 +67,7 @@ component MaterialEditor inherits Panel {
     in-out property <float> dim;
     SectionTitle { text: root.pieces ? "Pieces" : "Board"; }
     Caption { text: "Material"; }
-    ComboBox { min-height: 44px; model: Appearance.textures; current-index <=> root.texture; }
+    ChoiceBox { min-height: 44px; model: Appearance.textures; current-index <=> root.texture; }
     Caption { text: "Base color"; }
     HorizontalLayout {
         spacing: 5px;
@@ -109,11 +110,11 @@ component MaterialEditor inherits Panel {
         Slider { minimum: 0; maximum: 1; value <=> root.dim; }
     }
 }
-export component SettingsPanel inherits Flickable {
+export component SettingsPanel inherits PageScroll {
     viewport-height: content.height;
     viewport-width: self.width;
     content := VerticalLayout {
-    width: root.width;
+    x: 0px; y: 0px; width: root.width;
     height: self.preferred-height;
     padding-bottom: 12px;
     spacing: 10px;
@@ -122,11 +123,10 @@ export component SettingsPanel inherits Flickable {
     Panel {
         SectionTitle { text: "Appearance"; }
         Caption { text: "Color theme"; }
-        ComboBox { min-height: 44px; model: Theme.names; current-index <=> Theme.index;
-            selected => { Palette.color-scheme = Theme.dark ? ColorScheme.dark : ColorScheme.light; }
+        ChoiceBox { min-height: 44px; model: Theme.names; current-index <=> Theme.index;
         }
         Caption { text: "Piece symbols"; }
-        ComboBox { min-height: 44px; model: ["Single Kanji", "Double Kanji", "Cursive", "Formal", "International", "Animals"]; current-index <=> Appearance.style; }
+        ChoiceBox { min-height: 44px; model: ["Single Kanji", "Double Kanji", "Cursive", "Formal", "International", "Animals"]; current-index <=> Appearance.style; }
     }
     MaterialEditor {
         base <=> Appearance.board-color; texture <=> Appearance.board-texture;
@@ -149,8 +149,7 @@ export component SettingsPanel inherits Flickable {
     Note { text: "Used by the Frosted Glass and Transparent board finishes."; }
     HorizontalLayout {
         spacing: 6px;
-        image-path := LineEdit { placeholder-text: "Local PNG or JPEG path"; accepted => { Appearance.load-image(self.text); } }
-        Action { width: 55px; text: "Load"; clicked => { Appearance.load-image(image-path.text); } }
+        Action { text: "Load Image"; primary: true; clicked => { Appearance.choose-image(); } }
         Action { width: 55px; text: "Clear"; clicked => { Appearance.clear-image(); } }
     }
     if Appearance.image-status != "" : Note { text: Appearance.image-status; }

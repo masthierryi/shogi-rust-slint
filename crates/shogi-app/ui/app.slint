@@ -1,4 +1,5 @@
-import { ComboBox, ScrollView, Palette } from "std-widgets.slint";
+import { Palette } from "std-widgets.slint";
+import { PageScroll, ChoiceBox } from "scroll.slint";
 import { Theme, Action, Heading, Label, Note, Card, Panel, SectionTitle, Caption, MenuRow } from "theme.slint";
 import { GameBoard, BoardCell, InHand } from "board.slint";
 import { SettingsPanel } from "settings.slint";
@@ -38,7 +39,9 @@ export component AppWindow inherits Window {
     preferred-width: 412px;
     preferred-height: 860px;
     default-font-size: 13px;
-    init => { Palette.color-scheme = Theme.dark ? ColorScheme.dark : ColorScheme.light; }
+    private property <bool> dark-theme: Theme.dark;
+    changed dark-theme => { Palette.color-scheme = root.dark-theme ? ColorScheme.dark : ColorScheme.light; }
+    init => { Palette.color-scheme = root.dark-theme ? ColorScheme.dark : ColorScheme.light; }
     min-width: 312px;
     min-height: 490px;
     background: Theme.page;
@@ -118,9 +121,10 @@ export component AppWindow inherits Window {
         }
     }
 
-    if root.screen == 0 : ScrollView {
+    if root.screen == 0 : PageScroll {
         x: round(((parent.width - root.body-width) / 2) / 1px) * 1px; y: 68px; width: root.body-width; height: round((parent.height - 80px) / 1px) * 1px;
-        VerticalLayout {
+        viewport-height: page-0.height;
+        page-0 := VerticalLayout { x: 0px; y: 0px; width: root.body-width; height: self.preferred-height;
             padding-top: 4px; padding-bottom: 12px; spacing: 10px; alignment: start;
             Panel {
                 SectionTitle { text: root.rank-progress-label; }
@@ -148,9 +152,10 @@ export component AppWindow inherits Window {
         }
     }
 
-    if root.screen == 1 : ScrollView {
+    if root.screen == 1 : PageScroll {
         x: round(((parent.width - root.body-width) / 2) / 1px) * 1px; y: 68px; width: root.body-width; height: round((parent.height - 80px) / 1px) * 1px;
-        VerticalLayout {
+        viewport-height: page-1.height;
+        page-1 := VerticalLayout { x: 0px; y: 0px; width: root.body-width; height: self.preferred-height;
             spacing: 12px; alignment: start;
             Panel {
                 SectionTitle { text: "Choose a puzzle"; }
@@ -179,7 +184,7 @@ export component AppWindow inherits Window {
                     }
                 }
                 if root.puzzle-tab == 0 : Note { text: "Select the number of moves to mate."; }
-                if root.puzzle-tab == 1 || root.puzzle-tab == 2 : ComboBox {
+                if root.puzzle-tab == 1 || root.puzzle-tab == 2 : ChoiceBox {
                     min-height: 44px; model: root.filters; current-index: root.puzzle-filter;
                     selected => { root.puzzle-filter = self.current-index; root.browse(root.puzzle-tab, root.puzzle-filter); }
                 }
@@ -205,18 +210,19 @@ export component AppWindow inherits Window {
         root.puzzle-tab = index; root.puzzle-filter = 0; root.browse(index, 0);
     }
 
-    if root.screen == 2 : ScrollView {
+    if root.screen == 2 : PageScroll {
         x: round(((parent.width - root.body-width) / 2) / 1px) * 1px; y: 70px; width: root.body-width; height: round((parent.height - 82px) / 1px) * 1px;
-        VerticalLayout { alignment: start; Panel {
+        viewport-height: page-2.height;
+        page-2 := VerticalLayout { x: 0px; y: 0px; width: root.body-width; height: self.preferred-height; alignment: start; Panel {
         SectionTitle { text: root.setup-kind == 0 ? "Play vs AI" : "Local match"; }
         Label { text: root.setup-kind == 0 ? "Your side" : "Board orientation"; }
-        side := ComboBox { min-height: 44px; model: root.setup-kind == 0 ? ["Sente (first)", "Gote (second)"] : ["Tabletop mode", "Alternating mode"]; }
+        side := ChoiceBox { min-height: 44px; model: root.setup-kind == 0 ? ["Sente (first)", "Gote (second)"] : ["Tabletop mode", "Alternating mode"]; }
         if root.setup-kind == 0 : Label { text: "Difficulty"; }
-        if root.setup-kind == 0 : ComboBox { min-height: 44px; model: ["1-Dan","2-Dan","3-Dan","4-Dan","5-Dan","6-Dan","7-Dan","8-Dan","9-Dan"]; current-index <=> root.setup-level; }
+        if root.setup-kind == 0 : ChoiceBox { min-height: 44px; model: ["1-Dan","2-Dan","3-Dan","4-Dan","5-Dan","6-Dan","7-Dan","8-Dan","9-Dan"]; current-index <=> root.setup-level; }
         Label { text: "Clock"; }
-        clock := ComboBox { min-height: 44px; model: ["No Timer", "Fischer", "Byoyomi"]; }
+        clock := ChoiceBox { min-height: 44px; model: ["No Timer", "Fischer", "Byoyomi"]; }
         if clock.current-index > 0 : Label { text: "Main time per player"; }
-        if clock.current-index > 0 : ComboBox { min-height: 44px; model: ["1 minute", "3 minutes", "5 minutes", "10 minutes", "15 minutes"]; current-index <=> root.setup-minutes; }
+        if clock.current-index > 0 : ChoiceBox { min-height: 44px; model: ["1 minute", "3 minutes", "5 minutes", "10 minutes", "15 minutes"]; current-index <=> root.setup-minutes; }
         if clock.current-index > 0 : Note { text: clock.current-index == 1 ? "Fischer adds 5 seconds after each move." : "Byoyomi gives 30 seconds per move after main time runs out."; }
         Action { text: "Start match"; primary: true; clicked => {
             root.start-game(root.setup-kind, side.current-index, root.setup-level + 1, clock.current-index, root.setup-minutes);
@@ -266,9 +272,10 @@ export component AppWindow inherits Window {
     if root.screen == 5 : SettingsPanel {
         x: round(((parent.width - root.body-width) / 2) / 1px) * 1px; y: 62px; width: root.body-width; height: round((parent.height - 68px) / 1px) * 1px;
     }
-    if root.screen == 6 : ScrollView {
+    if root.screen == 6 : PageScroll {
         x: round(((parent.width - root.body-width) / 2) / 1px) * 1px; y: 68px; width: root.body-width; height: round((parent.height - 80px) / 1px) * 1px;
-        VerticalLayout { alignment: start;
+        viewport-height: page-6.height;
+        page-6 := VerticalLayout { x: 0px; y: 0px; width: root.body-width; height: self.preferred-height; alignment: start;
             Panel {
                 SectionTitle { text: "Solve as many as you can"; }
                 Note { text: "You have 60 seconds. Each solve earns one point and advances to the next puzzle. A mistake or hint breaks your streak. Retry and Next keep the clock running."; }

@@ -5,10 +5,12 @@ plugins {
 def rustRoot = rootProject.projectDir.parentFile
 def api = 24
 def ndkRevision = '28.2.13676358'
+def sourceNdk = '26.3.11579264'
+def fdroid = providers.gradleProperty('fdroid').isPresent()
 def androidTargets = [
-    'arm64-v8a': [rust: 'aarch64-linux-android', clang: 'aarch64-linux-android', ndk: ndkRevision],
+    'arm64-v8a': [rust: 'aarch64-linux-android', clang: 'aarch64-linux-android', ndk: fdroid ? sourceNdk : ndkRevision],
     // Skia 0.78 regenerates its bindings for this ABI against the r26d headers.
-    'armeabi-v7a': [rust: 'armv7-linux-androideabi', clang: 'armv7a-linux-androideabi', ndk: '26.3.11579264']
+    'armeabi-v7a': [rust: 'armv7-linux-androideabi', clang: 'armv7a-linux-androideabi', ndk: sourceNdk]
 ]
 def host = org.gradle.internal.os.OperatingSystem.current()
 def ndkHost = host.windows ? 'windows-x86_64' : host.macOsX ? 'darwin-x86_64' : 'linux-x86_64'
@@ -23,13 +25,13 @@ android {
         applicationId 'io.github.thierry.shogirust'
         minSdk api
         targetSdk 35
-        versionCode 1
-        versionName '0.1.0'
+        versionCode 2
+        versionName '0.1.1'
         ndk { abiFilters.addAll(androidTargets.keySet()) }
     }
 
     buildTypes {
-        release { signingConfig signingConfigs.debug }
+        release { signingConfig = fdroid ? null : signingConfigs.debug }
     }
     packaging {
         jniLibs { useLegacyPackaging = true }
@@ -57,6 +59,16 @@ def rustTasks = androidTargets.collect { abi, platform ->
             environment "CC_${targetKey}", compiler.absolutePath
             environment "CXX_${targetKey}", cppCompiler.absolutePath
             environment "AR_${targetKey}", new File(llvm, 'llvm-ar' + (host.windows ? '.exe' : '')).absolutePath
+            if (fdroid) {
+                environment 'FORCE_SKIA_BUILD', '1'
+                environment 'SKIA_NINJA_COMMAND', 'ninja'
+                environment 'SKIA_GN_COMMAND', 'gn'
+                if (abi == 'arm64-v8a') {
+                    def rustFlags = 'CARGO_TARGET_AARCH64_LINUX_ANDROID_RUSTFLAGS'
+                    def existing = providers.environmentVariable(rustFlags).orElse('').get()
+                    environment rustFlags, "${existing} -C link-arg=-Wl,-z,max-page-size=16384".trim()
+                }
+            }
         }
     }
 }

@@ -36,26 +36,39 @@ export component PieceTile inherits Rectangle {
         stroke-width: round((root.selected ? 2px : 1px) / 1px) * 1px;
     }
     if Appearance.style == 0 || Appearance.style == 4 : Text {
-        x: 0px; y: 0px; width: parent.width; height: parent.height;
+        x: 0px; y: 0px; width: root.width; height: root.height;
         rotation-angle: root.face.reversed ? 180deg : 0deg;
-        rotation-origin-x: round((self.width / 2) / 1px) * 1px; rotation-origin-y: round((self.height / 2) / 1px) * 1px;
+        rotation-origin-x: round((self.width / 2) / 1px) * 1px;
+        rotation-origin-y: round((self.height / 2) / 1px) * 1px;
         text: Appearance.style == 4 ? root.face.letter : root.face.single;
-        color: root.lettering;
         font-family: Appearance.style == 4 ? "" : "Noto Serif JP ExtraLight";
-        font-size: round((max(7px, parent.height * 0.53)) / 1px) * 1px;
+        font-size: round(max(7px, root.height * 0.62) / 1px) * 1px;
+        color: root.lettering;
+        stroke: root.lettering; stroke-width: 1px; stroke-style: center;
         horizontal-alignment: center; vertical-alignment: center;
     }
-    for row in 2 : Text {
-        visible: Appearance.style >= 1 && Appearance.style <= 3;
-        x: 0px; width: parent.width; height: round((self.font-size + 2px) / 1px) * 1px;
-        y: (parent.height - self.height) / 2 + (row == 0 ? -1 : 1) * (root.face.reversed ? -1 : 1) * (self.font-size - 1px) / 2
-            + (root.face.reversed ? -2px : 2px);
+    if Appearance.style >= 1 && Appearance.style <= 3 : Text {
+        x: 0px; width: root.width; height: root.height;
+        y: round((root.height * (root.face.reversed ? 0.16 : -0.16)) / 1px) * 1px;
         rotation-angle: root.face.reversed ? 180deg : 0deg;
-        rotation-origin-x: round((self.width / 2) / 1px) * 1px; rotation-origin-y: round((self.height / 2) / 1px) * 1px;
-        text: row == 0 ? root.face.upper : root.face.lower;
-        color: root.lettering;
+        rotation-origin-x: round((self.width / 2) / 1px) * 1px;
+        rotation-origin-y: round((self.height / 2) / 1px) * 1px;
+        text: root.face.upper;
         font-family: Appearance.style == 2 ? "Yuji Syuku" : "Noto Serif JP ExtraLight";
-        font-size: round((max(6px, parent.height * 0.36)) / 1px) * 1px;
+        font-size: round(max(7px, root.height * 0.43) / 1px) * 1px;
+        color: root.lettering; font-weight: 650;
+        horizontal-alignment: center; vertical-alignment: center;
+    }
+    if Appearance.style >= 1 && Appearance.style <= 3 : Text {
+        x: 0px; width: root.width; height: root.height;
+        y: round((root.height * (root.face.reversed ? -0.16 : 0.16)) / 1px) * 1px;
+        rotation-angle: root.face.reversed ? 180deg : 0deg;
+        rotation-origin-x: round((self.width / 2) / 1px) * 1px;
+        rotation-origin-y: round((self.height / 2) / 1px) * 1px;
+        text: root.face.lower;
+        font-family: Appearance.style == 2 ? "Yuji Syuku" : "Noto Serif JP ExtraLight";
+        font-size: round(max(7px, root.height * 0.43) / 1px) * 1px;
+        color: root.lettering; font-weight: 650;
         horizontal-alignment: center; vertical-alignment: center;
     }
     if Appearance.style == 4 : Rectangle {
@@ -65,7 +78,7 @@ export component PieceTile inherits Rectangle {
             x: round((parent.width * (root.face.reversed ? 1 - self.edge-x : self.edge-x) - self.width / 2) / 1px) * 1px;
             property <float> edge-y: (i == 0 ? 0.11 : i == 1 || i == 7 ? 0.28 : i == 2 || i == 6 ? 0.55 : 0.88);
             y: round((parent.height * (root.face.reversed ? 1 - self.edge-y : self.edge-y) - self.height / 2) / 1px) * 1px;
-            background: root.lettering; visible: dot;
+            background: #453322; visible: dot;
         }
     }
     if Appearance.style == 5 : art := Rectangle {

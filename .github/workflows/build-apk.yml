@@ -15,7 +15,12 @@ concurrency:
 
 jobs:
   build:
+    name: Build Android APK (${{ matrix.distribution }})
     runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        distribution: [github, fdroid]
     permissions:
       contents: write
     steps:
@@ -57,27 +62,39 @@ jobs:
           echo "LIBCLANG_PATH=/usr/lib/llvm-17/lib" >> "$GITHUB_ENV"
           echo "CLANG_PATH=/usr/lib/llvm-17/bin/clang" >> "$GITHUB_ENV"
 
-      - name: Build and verify signed release APK
+      - name: Configure GN for the F-Droid source build
+        if: matrix.distribution == 'fdroid'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y generate-ninja
+          gn --version
+
+      - name: Build and verify release APK
         env:
+          DISTRIBUTION: ${{ matrix.distribution }}
           # The 32-bit target builds Skia from source. Use the runner's native Ninja.
           SKIA_NINJA_COMMAND: ninja
         run: |
           ninja --version
-          gradle -p android :app:assembleRelease
-          apk=android/app/build/outputs/apk/release/app-release.apk
-          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --min-sdk-version 24 "$apk"
-          python3 - "$apk" <<'PY'
-          import sys
-          from zipfile import ZipFile
-
-          with ZipFile(sys.argv[1]) as archive:
-              for abi in ("arm64-v8a", "armeabi-v7a"):
-                  entry = archive.getinfo(f"lib/{abi}/libshogi_app.so")
-                  assert entry.file_size > 0, entry.filename
-          PY
-          cp "$apk" shogi-android.apk
+          options=()
+          suffix=""
+          if [[ "$DISTRIBUTION" == fdroid ]]; then
+            options+=(-Pfdroid)
+            suffix=-unsigned
+          fi
+          gradle -p android :app:assembleRelease "${options[@]}"
+          apk="android/app/build/outputs/apk/release/app-release${suffix}.apk"
+          build_tools="$ANDROID_HOME/build-tools/35.0.0"
+          "$build_tools/zipalign" -c 4 "$apk"
+          python3 android/verify-apk.py "$apk" "$build_tools/aapt" \
+            "$ANDROID_HOME/ndk/28.2.13676358/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf"
+          if [[ "$DISTRIBUTION" == github ]]; then
+            "$build_tools/apksigner" verify --verbose --print-certs --min-sdk-version 24 "$apk"
+            cp "$apk" shogi-android.apk
+          fi
 
       - name: Publish APK to GitHub Releases
+        if: matrix.distribution == 'github'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |

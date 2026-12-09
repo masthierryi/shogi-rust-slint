@@ -1,0 +1,1 @@
+Fixed swipe and wheel scrolling in menus and settings. Increased piece lettering size and contrast. Added native backdrop selection and saved appearance preferences.

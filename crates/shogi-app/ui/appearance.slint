@@ -13,7 +13,7 @@ export global Appearance {
     in-out property <float> piece-dim: 0.12;
     in-out property <image> backdrop;
     in-out property <string> image-status;
-    callback load-image(string);
+    callback choose-image();
     callback clear-image;
     callback apply-hex(bool, string);
     out property <[string]> textures: ["Solid", "Wood", "Brushed Steel", "Frosted Glass", "Transparent"];

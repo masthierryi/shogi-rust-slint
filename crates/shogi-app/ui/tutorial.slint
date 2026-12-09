@@ -1,4 +1,4 @@
-import { ComboBox, ScrollView } from "std-widgets.slint";
+import { PageScroll, ChoiceBox } from "scroll.slint";
 import { Action, SectionTitle, Label, Note, Panel, Caption, Theme } from "theme.slint";
 import { GameBoard, BoardCell } from "board.slint";
 
@@ -13,12 +13,11 @@ export component Tutorial inherits Rectangle {
     in property <string> name;
     callback preview(int, bool, int);
     private property <bool> promoted;
-    scroll := ScrollView {
+    scroll := PageScroll {
         width: parent.width; height: parent.height;
-        viewport-height: content.preferred-height;
-        animate viewport-y { duration: 245ms; easing: ease-out; }
+        viewport-height: content.height;
         content := VerticalLayout {
-            width: scroll.visible-width; height: self.preferred-height;
+            x: 0px; y: 0px; width: scroll.width; height: self.preferred-height;
             spacing: 12px; padding-bottom: 60px;
             Panel {
                 SectionTitle { text: "Table of contents"; }
@@ -37,7 +36,7 @@ export component Tutorial inherits Rectangle {
             demo := Panel {
                 SectionTitle { text: "Piece movement"; }
                 Note { text: "Tap the center piece to reveal its legal moves."; }
-                selector := ComboBox {
+                selector := ChoiceBox {
                     min-height: 44px; model: ["Pawn", "Lance", "Knight", "Silver", "Gold", "Bishop", "Rook", "King"];
                     selected => { root.preview(self.current-index, root.promoted, 40); }
                 }
@@ -66,5 +65,5 @@ export component Tutorial inherits Rectangle {
         border-radius: 23px; primary: true; text: "↑"; text-size: 22px;
         accessible-label: "Back to Top"; clicked => { root.jump(0px); }
     }
-    function jump(offset: length) { scroll.viewport-y = -min(offset, max(0px, scroll.viewport-height - scroll.visible-height)); }
+    function jump(offset: length) { scroll.viewport-y = -min(offset, max(0px, scroll.viewport-height - scroll.height)); }
 }

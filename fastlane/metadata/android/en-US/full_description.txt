@@ -1,0 +1,3 @@
+Shogi is an offline Japanese chess app with local two-player matches, nine AI levels, an interactive rules guide, and a one-minute puzzle challenge.
+
+Practice checkmates by length, rank, or pattern. Customize the board texture, piece notation, lettering, and backdrop. Play and solve puzzles without an account. Settings and progress are kept on your device.
