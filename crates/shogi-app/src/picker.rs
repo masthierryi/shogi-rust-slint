@@ -1,7 +1,7 @@
 use std::{path::PathBuf, sync::mpsc::Sender};
 
 pub enum Selection {
-    File { path: PathBuf, temporary: bool },
+    File(PathBuf),
     Cancelled,
     Failed,
 }
@@ -15,9 +15,8 @@ pub fn open(sender: Sender<Selection>) {
             .add_filter("PNG or JPEG", &["png", "jpg", "jpeg"])
             .pick_file()
             .await;
-        let selection = result.map_or(Selection::Cancelled, |file| Selection::File {
-            path: file.path().to_owned(),
-            temporary: false,
+        let selection = result.map_or(Selection::Cancelled, |file| {
+            Selection::File(file.path().to_owned())
         });
         let _ = sender.send(selection);
     })
@@ -68,21 +67,7 @@ mod android {
     fn send(selection: Selection) {
         let sender = RESULT.lock().ok().and_then(|mut result| result.take());
         if let Some(sender) = sender {
-            if let Err(error) = sender.send(selection) {
-                discard(error.0);
-            }
-        } else {
-            discard(selection);
-        }
-    }
-
-    fn discard(selection: Selection) {
-        if let Selection::File {
-            path,
-            temporary: true,
-        } = selection
-        {
-            let _ = std::fs::remove_file(path);
+            let _ = sender.send(selection);
         }
     }
 
@@ -95,12 +80,9 @@ mod android {
     ) {
         let selection = match status {
             0 => Selection::Cancelled,
-            1 => env
-                .get_string(&path)
-                .map_or(Selection::Failed, |value| Selection::File {
-                    path: String::from(value).into(),
-                    temporary: true,
-                }),
+            1 => env.get_string(&path).map_or(Selection::Failed, |value| {
+                Selection::File(String::from(value).into())
+            }),
             _ => Selection::Failed,
         };
         send(selection);

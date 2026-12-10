@@ -1,5 +1,9 @@
 import { Card, Label, Theme } from "theme.slint";
 
+export global BackNavigation {
+    in-out property <bool> handled;
+}
+
 export component PageScroll inherits Flickable {
     interactive: true;
     viewport-width: self.width;
@@ -70,7 +74,12 @@ export component ChoiceBox inherits Rectangle {
         FocusScope {
             init => { self.focus(); }
             key-pressed(event) => {
-                if event.text == Key.Return || event.text == Key.Escape { options.close(); return accept; }
+                if event.text == Key.Escape {
+                    BackNavigation.handled = true;
+                    options.close();
+                    return accept;
+                }
+                if event.text == Key.Return { options.close(); return accept; }
                 if event.text == Key.UpArrow { root.choose(root.current-index - 1); return accept; }
                 if event.text == Key.DownArrow { root.choose(root.current-index + 1); return accept; }
                 return reject;

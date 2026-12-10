@@ -2,6 +2,7 @@
 **/*.rs.bk
 *.apk
 *.aab
+*.keystore
 android/.gradle/
 android/build/
 android/app/build/

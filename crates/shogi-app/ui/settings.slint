@@ -1,40 +1,118 @@
-import { Slider, LineEdit } from "std-widgets.slint";
+import { LineEdit } from "std-widgets.slint";
 import { PageScroll, ChoiceBox } from "scroll.slint";
 import { Theme, Label, SectionTitle, Note, Action, Panel, Caption } from "theme.slint";
 
 import { Appearance, BoardSurface } from "appearance.slint";
 import { PieceTile } from "pieces.slint";
 
+component SettingsSlider inherits Rectangle {
+    in property <float> minimum;
+    in property <float> maximum: 100;
+    in property <float> step: 1;
+    in property <float> value;
+    callback changed(float);
+    min-height: 24px; horizontal-stretch: 1;
+    forward-focus: keys;
+    accessible-role: slider;
+    accessible-value: root.value;
+    accessible-value-minimum: root.minimum;
+    accessible-value-maximum: root.maximum;
+    accessible-value-step: root.step;
+    private property <length> position: 9px + round((root.width - 18px)
+        * (root.value - root.minimum) / (root.maximum - root.minimum) / 1px) * 1px;
+    Rectangle { x: 9px; y: 10px; width: parent.width - 18px; height: 4px;
+        border-radius: 2px; background: Theme.edge; }
+    Rectangle { x: 9px; y: 10px; width: root.position - 9px; height: 4px;
+        border-radius: 2px; background: Theme.accent; }
+    Rectangle { x: root.position - 8px; y: 4px; width: 16px; height: 16px;
+        border-radius: 8px; background: Theme.accent; border-color: Theme.surface; border-width: 2px;
+        if keys.has-focus : Rectangle { border-color: Theme.accent; border-width: 1px; border-radius: 8px; }
+    }
+    keys := FocusScope {
+        key-pressed(event) => {
+            if event.text == Key.LeftArrow || event.text == Key.DownArrow { root.set-value(root.value - (root.step > 0 ? root.step : (root.maximum - root.minimum) / 100)); return accept; }
+            if event.text == Key.RightArrow || event.text == Key.UpArrow { root.set-value(root.value + (root.step > 0 ? root.step : (root.maximum - root.minimum) / 100)); return accept; }
+            if event.text == Key.Home { root.set-value(root.minimum); return accept; }
+            if event.text == Key.End { root.set-value(root.maximum); return accept; }
+            return reject;
+        }
+        TouchArea {
+            mouse-cursor: pointer;
+            pointer-event(event) => {
+                if event.kind == PointerEventKind.down && event.button == PointerEventButton.left {
+                    Appearance.adjusting-slider = true;
+                    keys.focus();
+                    root.move-thumb(self.mouse-x);
+                } else if event.kind == PointerEventKind.up && event.button == PointerEventButton.left {
+                    if Appearance.adjusting-slider { root.move-thumb(self.mouse-x); }
+                    Appearance.adjusting-slider = false;
+                } else if event.kind == PointerEventKind.cancel {
+                    Appearance.adjusting-slider = false;
+                }
+            }
+            moved => { if self.pressed && Appearance.adjusting-slider { root.move-thumb(self.mouse-x); } }
+        }
+    }
+    function move-thumb(x: length) {
+        root.set-value(root.minimum + (root.maximum - root.minimum) * (x - 9px) / max(1px, root.width - 18px));
+    }
+    function set-value(value: float) {
+        root.changed(clamp(root.step > 0 ? root.minimum + round((value - root.minimum) / root.step) * root.step : value, root.minimum, root.maximum));
+    }
+}
+
 component ColorControls inherits VerticalLayout {
     in-out property <color> base;
+    in property <bool> allow-auto;
+    in property <[color]> swatches: [#14171a, #fff4e3, #a02b25, #236eb8, #235c49];
+    private property <string> color-error;
     spacing: 6px;
     HorizontalLayout {
         spacing: 5px;
-        for swatch in [#272018, #a02b25, #fff4e3, #154579, #235c49] : Rectangle {
+        for swatch in root.swatches : Rectangle {
             height: 32px; width: 32px; border-radius: 8px; background: swatch;
             border-width: 2px; border-color: root.base == swatch ? Theme.accent : Theme.border;
-            TouchArea { clicked => { root.base = swatch; } }
+            accessible-role: button; accessible-label: "Color swatch";
+            accessible-action-default => { root.base = swatch; }
+            TouchArea { clicked => { root.base = swatch; root.color-error = ""; } }
         }
         Rectangle {}
     }
     HorizontalLayout {
         spacing: 6px;
         Label { width: 56px; text: "Red"; }
-        Slider { minimum: 0; maximum: 255; value: root.base.red; changed(v) => { root.base = rgb(round(v), root.base.green, root.base.blue); } }
+        SettingsSlider { minimum: 0; maximum: 255; value: root.base.red; changed(v) => { root.base = rgb(round(v), root.base.green, root.base.blue); } }
         Label { width: 28px; text: root.base.red; }
     }
     HorizontalLayout {
         spacing: 6px;
         Label { width: 56px; text: "Green"; }
-        Slider { minimum: 0; maximum: 255; value: root.base.green; changed(v) => { root.base = rgb(root.base.red, round(v), root.base.blue); } }
+        SettingsSlider { minimum: 0; maximum: 255; value: root.base.green; changed(v) => { root.base = rgb(root.base.red, round(v), root.base.blue); } }
         Label { width: 28px; text: root.base.green; }
     }
     HorizontalLayout {
         spacing: 6px;
         Label { width: 56px; text: "Blue"; }
-        Slider { minimum: 0; maximum: 255; value: root.base.blue; changed(v) => { root.base = rgb(root.base.red, root.base.green, round(v)); } }
+        SettingsSlider { minimum: 0; maximum: 255; value: root.base.blue; changed(v) => { root.base = rgb(root.base.red, root.base.green, round(v)); } }
         Label { width: 28px; text: root.base.blue; }
     }
+    HorizontalLayout {
+        spacing: 6px;
+        if root.allow-auto : Action { width: 54px; text: "Auto"; active: root.base.alpha == 0;
+            clicked => { root.base = #00000000; root.color-error = ""; } }
+        hex := LineEdit { placeholder-text: "#RRGGBB"; accepted => { root.set-color(Appearance.parse-hex(self.text)); } }
+        Action { width: 78px; text: "Apply HEX"; text-size: 11px; clicked => { root.set-color(Appearance.parse-hex(hex.text)); } }
+    }
+    if root.color-error != "" : Note { text: root.color-error; }
+    function set-color(parsed: color) {
+        if parsed.alpha > 0 {
+            root.base = parsed;
+            root.color-error = "";
+        } else {
+            root.color-error = "Enter six hexadecimal digits.";
+        }
+    }
+
 }
 
 component MaterialPreview inherits Panel {
@@ -43,19 +121,20 @@ component MaterialPreview inherits Panel {
         alignment: center; spacing: 14px;
         BoardSurface {
             width: 108px; height: 117px;
-            for i in 3 : Rectangle { x: round((i * 36px) / 1px) * 1px; y: 0px; width: 1px; height: 117px; background: #463621; }
-            for i in 3 : Rectangle { x: 0px; y: round((i * 39px) / 1px) * 1px; height: 1px; width: 108px; background: #463621; }
-            Rectangle { x: 107px; y: 0px; width: 1px; height: 117px; background: #463621; }
-            Rectangle { x: 0px; y: 116px; height: 1px; width: 108px; background: #463621; }
+            for i in 3 : Rectangle { x: round((i * 36px) / 1px) * 1px; y: 0px; width: 1px; height: 117px; background: Appearance.grid-ink; }
+            for i in 3 : Rectangle { x: 0px; y: round((i * 39px) / 1px) * 1px; height: 1px; width: 108px; background: Appearance.grid-ink; }
+            Rectangle { x: 107px; y: 0px; width: 1px; height: 117px; background: Appearance.grid-ink; }
+            Rectangle { x: 0px; y: 116px; height: 1px; width: 108px; background: Appearance.grid-ink; }
+            Rectangle { border-width: 2px; border-color: Appearance.board-rim; }
             PieceTile { x: 39px; y: 3px; width: 30px; height: 33px;
-                face: { kind: 0, single: "歩", upper: "歩", lower: "兵", letter: "P", directions: [true], promoted: false, reversed: false }; }
+                face: { kind: 0, glyph-index: 0, single: "歩", upper: "歩", lower: "兵", letter: "P", directions: [true], promoted: false, reversed: false }; }
             PieceTile { x: 39px; y: 81px; width: 30px; height: 33px;
-                face: { kind: 0, single: "と", upper: "と", lower: "金", letter: "+P", directions: [true, true, true, false, true, false, true, true], promoted: true, reversed: false }; }
+                face: { kind: 0, glyph-index: 8, single: "と", upper: "と", lower: "金", letter: "+P", directions: [true, true, true, false, true, false, true, true], promoted: true, reversed: false }; }
         }
-        VerticalLayout {
-            alignment: center; spacing: 14px;
-            Caption { text: "Normal Piece"; }
-            Caption { text: "Promoted Piece"; }
+        Rectangle {
+            width: 116px; height: 117px;
+            Caption { y: 0px; height: 39px; text: "Normal Piece"; }
+            Caption { y: 78px; height: 39px; text: "Promoted Piece"; }
         }
     }
 }
@@ -67,50 +146,42 @@ component MaterialEditor inherits Panel {
     in-out property <float> dim;
     SectionTitle { text: root.pieces ? "Pieces" : "Board"; }
     Caption { text: "Material"; }
-    ChoiceBox { min-height: 44px; model: Appearance.textures; current-index <=> root.texture; }
-    Caption { text: "Base color"; }
-    HorizontalLayout {
-        spacing: 5px;
-        for swatch in [#d6ac70, #f3d29c, #c3905b, #d8dedc, #8db3ad, #a6aec9] : Rectangle {
-            min-height: 35px; width: 35px; border-radius: 9px; background: swatch;
-            border-width: 2px; border-color: root.base == swatch ? Theme.accent : Theme.edge;
-            TouchArea { clicked => { root.base = swatch; } }
-        }
-        Rectangle {}
-    }
-    HorizontalLayout {
-        spacing: 6px;
-        Label { width: 56px; text: "Red"; }
-        Slider { minimum: 0; maximum: 255; value: root.base.red; changed(v) => { root.base = rgb(round(v), root.base.green, root.base.blue); } }
-        Label { width: 28px; text: root.base.red; }
-    }
-    HorizontalLayout {
-        spacing: 6px;
-        Label { width: 56px; text: "Green"; }
-        Slider { minimum: 0; maximum: 255; value: root.base.green; changed(v) => { root.base = rgb(root.base.red, round(v), root.base.blue); } }
-        Label { width: 28px; text: root.base.green; }
-    }
-    HorizontalLayout {
-        spacing: 6px;
-        Label { width: 56px; text: "Blue"; }
-        Slider { minimum: 0; maximum: 255; value: root.base.blue; changed(v) => { root.base = rgb(root.base.red, root.base.green, round(v)); } }
-        Label { width: 28px; text: root.base.blue; }
-    }
-    HorizontalLayout {
+    ChoiceBox { min-height: 44px; model: root.pieces ? Appearance.piece-textures : Appearance.board-textures; current-index <=> root.texture; }
+    if root.texture == 3 : HorizontalLayout {
         spacing: 8px;
-        hex := LineEdit { placeholder-text: "#RRGGBB"; accepted => { Appearance.apply-hex(root.pieces, self.text); } }
-        Action { width: 76px; text: "Apply HEX"; clicked => { Appearance.apply-hex(root.pieces, hex.text); } }
+        Label { width: 105px; text: "Blur"; }
+        SettingsSlider { minimum: 0; maximum: 24; step: 0; value: Appearance.glass-blur;
+            changed(value) => { Appearance.glass-blur = value; } }
+        Label { width: 40px; text: round(Appearance.glass-blur) + "px"; horizontal-alignment: right; }
     }
-    if root.texture >= 3 : HorizontalLayout {
+    if !root.pieces || root.texture != 3 : Caption { text: root.pieces ? "Base color" : "Board Color"; }
+    if !root.pieces || root.texture != 3 : ColorControls {
+        base <=> root.base;
+        swatches: [#d6ac70, #f3d29c, #c3905b, #d8dedc, #8db3ad, #111418];
+    }
+    if root.texture == 3 || (root.pieces && root.texture == 4) : HorizontalLayout {
         spacing: 8px; Label { width: 72px; text: "Opacity"; }
-        Slider { minimum: 0.1; maximum: 1; value <=> root.opacity-value; }
+        SettingsSlider { minimum: root.pieces ? 0.1 : 0; maximum: 1; step: root.pieces ? 0.01 : 0; value: root.opacity-value; changed(value) => { root.opacity-value = value; } }
+        if !root.pieces : Label { width: 40px; text: round(root.opacity-value * 100) + "%"; horizontal-alignment: right; }
     }
-    if root.texture == 4 : HorizontalLayout {
+    if root.pieces && root.texture == 4 : HorizontalLayout {
         spacing: 8px; Label { width: 72px; text: "Dim"; }
-        Slider { minimum: 0; maximum: 1; value <=> root.dim; }
+        SettingsSlider { minimum: 0; maximum: 1; step: 0.01; value: root.dim; changed(value) => { root.dim = value; } }
     }
 }
+component CustomOutline inherits Panel {
+    in property <string> label;
+    in-out property <color> value;
+    private property <bool> expanded;
+    Action {
+        text: root.label + (root.value.alpha == 0 ? " · Auto" : " · Custom") + (root.expanded ? "  −" : "  +");
+        clicked => { root.expanded = !root.expanded; }
+    }
+    if root.expanded : ColorControls { base <=> root.value; allow-auto: true; }
+}
+
 export component SettingsPanel inherits PageScroll {
+    interactive: !Appearance.adjusting-slider;
     viewport-height: content.height;
     viewport-width: self.width;
     content := VerticalLayout {
@@ -122,16 +193,21 @@ export component SettingsPanel inherits PageScroll {
     MaterialPreview { }
     Panel {
         SectionTitle { text: "Appearance"; }
-        Caption { text: "Color theme"; }
-        ChoiceBox { min-height: 44px; model: Theme.names; current-index <=> Theme.index;
+        Caption { text: "Color Theme"; }
+        ChoiceBox { min-height: 44px; model: Theme.names; current-index: Theme.choice-index;
+            selected => { Theme.index = Theme.choice-order[self.current-index]; }
         }
         Caption { text: "Piece symbols"; }
-        ChoiceBox { min-height: 44px; model: ["Single Kanji", "Double Kanji", "Cursive", "Formal", "International", "Animals"]; current-index <=> Appearance.style; }
+        ChoiceBox { min-height: 44px; model: ["Single Kanji", "Formal", "Cursive", "International", "Animals"]; current-index <=> Appearance.style; }
+        if Appearance.style == 2 : Caption { text: "Ryoko glyphs by nexxogen · CC BY-SA 4.0"; }
     }
     MaterialEditor {
         base <=> Appearance.board-color; texture <=> Appearance.board-texture;
-        opacity-value <=> Appearance.board-opacity; dim <=> Appearance.board-dim;
+        opacity-value <=> Appearance.board-opacity;
     }
+    CustomOutline { label: "Board Grid Color"; value <=> Appearance.grid-color; }
+    CustomOutline { label: "Board Outer Border Color"; value <=> Appearance.board-border-color; }
+    CustomOutline { label: "Piece Border Color"; value <=> Appearance.piece-border-color; }
     MaterialEditor {
         pieces: true; base <=> Appearance.piece-color; texture <=> Appearance.piece-texture;
         opacity-value <=> Appearance.piece-opacity; dim <=> Appearance.piece-dim;
@@ -146,7 +222,7 @@ export component SettingsPanel inherits PageScroll {
     }
     Panel {
     SectionTitle { text: "Backdrop image"; }
-    Note { text: "Used by the Frosted Glass and Transparent board finishes."; }
+    Note { text: "Used by the Glass material."; }
     HorizontalLayout {
         spacing: 6px;
         Action { text: "Load Image"; primary: true; clicked => { Appearance.choose-image(); } }

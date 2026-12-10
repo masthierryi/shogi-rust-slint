@@ -1,9 +1,10 @@
 import "../../../assets/fonts/formal.ttf";
-import "../../../assets/fonts/cursive.ttf";
-import { Appearance } from "appearance.slint";
+import { Appearance, KayaGrain } from "appearance.slint";
+import { BrushGlyphs } from "calligraphy.slint";
 
 export struct PieceFace {
     kind: int,
+    glyph-index: int,
     single: string,
     upper: string,
     lower: string,
@@ -18,6 +19,10 @@ export component PieceTile inherits Rectangle {
     private property <color> base: Appearance.piece-color;
     private property <int> finish: Appearance.piece-texture;
     private property <color> lettering: root.face.promoted ? Appearance.promoted-ink : Appearance.normal-ink;
+    if root.finish == 3 : Image {
+        width: root.width; height: root.height; image-fit: fill;
+        source: root.face.reversed ? Appearance.piece-glass-reversed : Appearance.piece-glass;
+    }
     Path {
         width: parent.width; height: parent.height;
         viewbox-width: 100; viewbox-height: 112;
@@ -29,49 +34,81 @@ export component PieceTile inherits Rectangle {
         Close { }
         fill: root.finish == 0 ? root.base :
               root.finish == 1 ? @linear-gradient(79deg, root.base.darker(0.16), root.base.brighter(0.17) 23%, root.base 44%, root.base.darker(0.07) 46%, root.base.brighter(0.14) 76%, root.base) :
-              root.finish == 2 ? @linear-gradient(180deg, root.base.darker(0.20), root.base.brighter(0.52) 19%, root.base 42%, root.base.brighter(0.39) 45%, root.base.darker(0.13) 47%, root.base.brighter(0.24) 75%, root.base) :
-              root.finish == 3 ? @linear-gradient(145deg, #ffffff.with-alpha(Appearance.piece-opacity), root.base.with-alpha(Appearance.piece-opacity * 0.50), root.base.with-alpha(Appearance.piece-opacity)) :
+              root.finish == 2 ? @linear-gradient(180deg, root.base.darker(0.13), root.base.brighter(0.25) 27%, root.base 55%, root.base.brighter(0.18) 79%, root.base) :
+              root.finish == 3 ? @linear-gradient(145deg, #ffffff.with-alpha(Appearance.piece-opacity * 0.88), #eeeeee.with-alpha(Appearance.piece-opacity * 0.61) 41%, #ffffff.with-alpha(Appearance.piece-opacity * 0.75) 73%, #eeeeee.with-alpha(Appearance.piece-opacity * 0.86)) :
               root.base.darker(Appearance.piece-dim).with-alpha(Appearance.piece-opacity);
-        stroke: root.selected ? #185e4d : #5a402c;
+        stroke: Appearance.piece-border-color.alpha != 0 ? Appearance.piece-rim : root.selected ? #185e4d : Appearance.piece-rim;
         stroke-width: round((root.selected ? 2px : 1px) / 1px) * 1px;
     }
-    if Appearance.style == 0 || Appearance.style == 4 : Text {
+    if root.finish == 1 : KayaGrain {
+        x: round(root.width * 0.20 / 1px) * 1px; width: round(root.width * 0.61 / 1px) * 1px;
+        y: round(root.height * (root.face.reversed ? 0.09 : 0.24) / 1px) * 1px;
+        height: round(root.height * 0.65 / 1px) * 1px; base: root.base; opacity: 0.50;
+    }
+    if root.finish == 2 : Rectangle {
+        x: round(root.width * 0.20 / 1px) * 1px;
+        y: round(root.height * (root.face.reversed ? 0.12 : 0.30) / 1px) * 1px;
+        width: round(root.width * 0.60 / 1px) * 1px; height: round(root.height * 0.55 / 1px) * 1px;
+        for streak[i] in 7 : Rectangle {
+            y: round((i * parent.height / 7) / 1px) * 1px; height: 1px;
+            background: mod(i, 3) == 0 ? #ffffff0f : #00000009;
+        }
+    }
+    if root.finish == 3 : Path {
+        viewbox-width: 100; viewbox-height: 112;
+        commands: root.face.reversed ? "M 9 10 L 91 10 L 80 92 L 50 103 L 20 92 Z" :
+            "M 50 9 L 80 20 L 91 102 L 9 102 L 20 20 Z";
+        stroke: #ffffff9c; stroke-width: 1px; fill: #00000000;
+    }
+    if Appearance.style == 2 && root.face.glyph-index >= 0 : Image {
+        width: round(root.width * 1.10 / 1px) * 1px;
+        height: round(root.height * 1.10 / 1px) * 1px;
+        x: round((root.width - self.width) / 2px) * 1px;
+        y: round((root.height - self.height) / 2px) * 1px;
+        rotation-angle: root.face.reversed ? 180deg : 0deg;
+        rotation-origin-x: self.width / 2;
+        rotation-origin-y: self.height / 2;
+        image-fit: fill;
+        source: BrushGlyphs.glyph(root.face.glyph-index);
+        colorize: root.lettering;
+    }
+    if Appearance.style == 0 || Appearance.style == 3 : Text {
         x: 0px; y: 0px; width: root.width; height: root.height;
         rotation-angle: root.face.reversed ? 180deg : 0deg;
         rotation-origin-x: round((self.width / 2) / 1px) * 1px;
         rotation-origin-y: round((self.height / 2) / 1px) * 1px;
-        text: Appearance.style == 4 ? root.face.letter : root.face.single;
-        font-family: Appearance.style == 4 ? "" : "Noto Serif JP ExtraLight";
-        font-size: round(max(7px, root.height * 0.62) / 1px) * 1px;
+        text: Appearance.style == 3 ? root.face.letter : root.face.single;
+        font-family: Appearance.style == 3 ? "" : "Noto Serif JP ExtraLight";
+        font-size: round(max(7px, root.height * (Appearance.style == 3 ? 0.51 : 0.62)) / 1px) * 1px;
         color: root.lettering;
-        stroke: root.lettering; stroke-width: 1px; stroke-style: center;
+        stroke: root.lettering; stroke-width: Appearance.style == 3 ? 0px : 1px; stroke-style: center;
         horizontal-alignment: center; vertical-alignment: center;
     }
-    if Appearance.style >= 1 && Appearance.style <= 3 : Text {
+    if Appearance.style == 1 : Text {
         x: 0px; width: root.width; height: root.height;
         y: round((root.height * (root.face.reversed ? 0.16 : -0.16)) / 1px) * 1px;
         rotation-angle: root.face.reversed ? 180deg : 0deg;
         rotation-origin-x: round((self.width / 2) / 1px) * 1px;
         rotation-origin-y: round((self.height / 2) / 1px) * 1px;
         text: root.face.upper;
-        font-family: Appearance.style == 2 ? "Yuji Syuku" : "Noto Serif JP ExtraLight";
+        font-family: "Noto Serif JP ExtraLight";
         font-size: round(max(7px, root.height * 0.43) / 1px) * 1px;
         color: root.lettering; font-weight: 650;
         horizontal-alignment: center; vertical-alignment: center;
     }
-    if Appearance.style >= 1 && Appearance.style <= 3 : Text {
+    if Appearance.style == 1 : Text {
         x: 0px; width: root.width; height: root.height;
         y: round((root.height * (root.face.reversed ? -0.16 : 0.16)) / 1px) * 1px;
         rotation-angle: root.face.reversed ? 180deg : 0deg;
         rotation-origin-x: round((self.width / 2) / 1px) * 1px;
         rotation-origin-y: round((self.height / 2) / 1px) * 1px;
         text: root.face.lower;
-        font-family: Appearance.style == 2 ? "Yuji Syuku" : "Noto Serif JP ExtraLight";
+        font-family: "Noto Serif JP ExtraLight";
         font-size: round(max(7px, root.height * 0.43) / 1px) * 1px;
         color: root.lettering; font-weight: 650;
         horizontal-alignment: center; vertical-alignment: center;
     }
-    if Appearance.style == 4 : Rectangle {
+    if Appearance.style == 3 : Rectangle {
         for dot[i] in root.face.directions : Rectangle {
             width: round((max(2px, root.width * 0.09)) / 1px) * 1px; height: self.width; border-radius: round((self.width / 2) / 1px) * 1px;
             property <float> edge-x: (i == 0 || i == 4 ? 0.50 : i <= 3 ? 0.79 : 0.21);
@@ -81,259 +118,331 @@ export component PieceTile inherits Rectangle {
             background: #453322; visible: dot;
         }
     }
-    if Appearance.style == 5 : art := Rectangle {
+    if Appearance.style == 4 : art := Rectangle {
         width: round((parent.width * 0.77) / 1px) * 1px; height: round((parent.height * 0.77) / 1px) * 1px;
         x: round(((parent.width - self.width) / 2) / 1px) * 1px;
         y: round(((parent.height - self.height) / 2 + (root.face.reversed ? -2px : 2px)) / 1px) * 1px;
         property <int> animal: root.face.kind == 0 && root.face.promoted ? 8 : root.face.kind;
+        // Pawn: Chick, upright.
         if art.animal == 0 && !root.face.reversed : Rectangle {
             Path {
+                stroke: #1e1e1e; stroke-width: 1.2px;
                 width: parent.width; height: parent.height; viewbox-width: 50; viewbox-height: 50;
                 fill: #ffd23b; commands: "M 8 28 Q 8 14 25 13 Q 42 14 42 28 Q 42 42 25 43 Q 8 42 8 28 Z";
             }
             Path {
+                stroke: #1e1e1e; stroke-width: 1.2px;
                 width: parent.width; height: parent.height; viewbox-width: 50; viewbox-height: 50;
                 fill: #ff8028; commands: "M 19 25 L 32 25 L 25 33 Z";
             }
             Path {
+                stroke: #1e1e1e; stroke-width: 1.2px;
                 width: parent.width; height: parent.height; viewbox-width: 50; viewbox-height: 50;
                 fill: #302432; commands: "M 15 23 Q 18 20 20 23 Q 18 27 15 23 Z M 30 23 Q 32 20 35 23 Q 32 27 30 23 Z";
             }
         }
+        // Pawn: Chick, reversed.
         if art.animal == 0 && root.face.reversed : Rectangle {
             Path {
+                stroke: #1e1e1e; stroke-width: 1.2px;
                 width: parent.width; height: parent.height; viewbox-width: 50; viewbox-height: 50;
                 fill: #ffd23b; commands: "M 42 22 Q 42 36 25 37 Q 8 36 8 22 Q 8 8 25 7 Q 42 8 42 22 Z";
             }
             Path {
+                stroke: #1e1e1e; stroke-width: 1.2px;
                 width: parent.width; height: parent.height; viewbox-width: 50; viewbox-height: 50;
                 fill: #ff8028; commands: "M 31 25 L 18 25 L 25 17 Z";
             }
             Path {
+                stroke: #1e1e1e; stroke-width: 1.2px;
                 width: parent.width; height: parent.height; viewbox-width: 50; viewbox-height: 50;
                 fill: #302432; commands: "M 35 27 Q 32 30 30 27 Q 32 23 35 27 Z M 20 27 Q 18 30 15 27 Q 18 23 20 27 Z";
             }
         }
+        // Lance: Boar, upright.
         if art.animal == 1 && !root.face.reversed : Rectangle {
             Path {
+                stroke: #1e1e1e; stroke-width: 1.2px;
                 width: parent.width; height: parent.height; viewbox-width: 50; viewbox-height: 50;
                 fill: #69b876; commands: "M 7 27 L 13 12 L 20 18 L 30 18 L 37 12 L 43 27 Q 41 43 25 44 Q 9 43 7 27 Z";
             }
             Path {
+                stroke: #1e1e1e; stroke-width: 1.2px;
                 width: parent.width; height: parent.height; viewbox-width: 50; viewbox-height: 50;
                 fill: #c2e18f; commands: "M 14 30 Q 25 24 36 30 Q 34 40 25 40 Q 16 40 14 30 Z";
             }
             Path {
+                stroke: #1e1e1e; stroke-width: 1.2px;
                 width: parent.width; height: parent.height; viewbox-width: 50; viewbox-height: 50;
                 fill: #302432; commands: "M 15 23 Q 18 20 20 23 Q 18 27 15 23 Z M 30 23 Q 32 20 35 23 Q 32 27 30 23 Z";
             }
         }
+        // Lance: Boar, reversed.
         if art.animal == 1 && root.face.reversed : Rectangle {
             Path {
+                stroke: #1e1e1e; stroke-width: 1.2px;
                 width: parent.width; height: parent.height; viewbox-width: 50; viewbox-height: 50;
                 fill: #69b876; commands: "M 43 23 L 37 38 L 30 32 L 20 32 L 13 38 L 7 23 Q 9 7 25 6 Q 41 7 43 23 Z";
             }
             Path {
+                stroke: #1e1e1e; stroke-width: 1.2px;
                 width: parent.width; height: parent.height; viewbox-width: 50; viewbox-height: 50;
                 fill: #c2e18f; commands: "M 36 20 Q 25 26 14 20 Q 16 10 25 10 Q 34 10 36 20 Z";
             }
             Path {
+                stroke: #1e1e1e; stroke-width: 1.2px;
                 width: parent.width; height: parent.height; viewbox-width: 50; viewbox-height: 50;
                 fill: #302432; commands: "M 35 27 Q 32 30 30 27 Q 32 23 35 27 Z M 20 27 Q 18 30 15 27 Q 18 23 20 27 Z";
             }
         }
+        // Knight: Rabbit, upright.
         if art.animal == 2 && !root.face.reversed : Rectangle {
             Path {
+                stroke: #1e1e1e; stroke-width: 1.2px;
                 width: parent.width; height: parent.height; viewbox-width: 50; viewbox-height: 50;
                 fill: #fff5f5; commands: "M 13 24 L 12 5 Q 16 0 21 7 L 24 20 L 27 20 L 30 7 Q 35 0 39 5 L 37 24 Q 47 43 25 45 Q 3 43 13 24 Z";
             }
             Path {
+                stroke: #1e1e1e; stroke-width: 1.2px;
                 width: parent.width; height: parent.height; viewbox-width: 50; viewbox-height: 50;
                 fill: #ff89ac; commands: "M 15 7 L 19 9 L 22 19 L 17 18 Z M 36 7 L 32 9 L 29 19 L 34 18 Z M 20 31 L 30 31 L 25 36 Z";
             }
             Path {
+                stroke: #1e1e1e; stroke-width: 1.2px;
                 width: parent.width; height: parent.height; viewbox-width: 50; viewbox-height: 50;
                 fill: #302432; commands: "M 15 23 Q 18 20 20 23 Q 18 27 15 23 Z M 30 23 Q 32 20 35 23 Q 32 27 30 23 Z";
             }
         }
+        // Knight: Rabbit, reversed.
         if art.animal == 2 && root.face.reversed : Rectangle {
             Path {
+                stroke: #1e1e1e; stroke-width: 1.2px;
                 width: parent.width; height: parent.height; viewbox-width: 50; viewbox-height: 50;
                 fill: #fff5f5; commands: "M 37 26 L 38 45 Q 34 50 29 43 L 26 30 L 23 30 L 20 43 Q 15 50 11 45 L 13 26 Q 3 7 25 5 Q 47 7 37 26 Z";
             }
             Path {
+                stroke: #1e1e1e; stroke-width: 1.2px;
                 width: parent.width; height: parent.height; viewbox-width: 50; viewbox-height: 50;
                 fill: #ff89ac; commands: "M 35 43 L 31 41 L 28 31 L 33 32 Z M 14 43 L 18 41 L 21 31 L 16 32 Z M 30 19 L 20 19 L 25 14 Z";
             }
             Path {
+                stroke: #1e1e1e; stroke-width: 1.2px;
                 width: parent.width; height: parent.height; viewbox-width: 50; viewbox-height: 50;
                 fill: #302432; commands: "M 35 27 Q 32 30 30 27 Q 32 23 35 27 Z M 20 27 Q 18 30 15 27 Q 18 23 20 27 Z";
             }
         }
+        // Silver: Cat, upright.
         if art.animal == 3 && !root.face.reversed : Rectangle {
             Path {
+                stroke: #1e1e1e; stroke-width: 1.2px;
                 width: parent.width; height: parent.height; viewbox-width: 50; viewbox-height: 50;
                 fill: #849bb7; commands: "M 7 27 L 10 10 L 20 18 L 30 18 L 40 10 L 43 27 Q 41 43 25 44 Q 9 43 7 27 Z";
             }
             Path {
+                stroke: #1e1e1e; stroke-width: 1.2px;
                 width: parent.width; height: parent.height; viewbox-width: 50; viewbox-height: 50;
                 fill: #ffc1ad; commands: "M 11 15 L 17 20 L 11 22 Z M 39 15 L 33 20 L 39 22 Z M 20 31 L 30 31 L 25 36 Z";
             }
             Path {
+                stroke: #1e1e1e; stroke-width: 1.2px;
                 width: parent.width; height: parent.height; viewbox-width: 50; viewbox-height: 50;
                 fill: #302432; commands: "M 15 23 Q 18 20 20 23 Q 18 27 15 23 Z M 30 23 Q 32 20 35 23 Q 32 27 30 23 Z";
             }
         }
+        // Silver: Cat, reversed.
         if art.animal == 3 && root.face.reversed : Rectangle {
             Path {
+                stroke: #1e1e1e; stroke-width: 1.2px;
                 width: parent.width; height: parent.height; viewbox-width: 50; viewbox-height: 50;
                 fill: #849bb7; commands: "M 43 23 L 40 40 L 30 32 L 20 32 L 10 40 L 7 23 Q 9 7 25 6 Q 41 7 43 23 Z";
             }
             Path {
+                stroke: #1e1e1e; stroke-width: 1.2px;
                 width: parent.width; height: parent.height; viewbox-width: 50; viewbox-height: 50;
                 fill: #ffc1ad; commands: "M 39 35 L 33 30 L 39 28 Z M 11 35 L 17 30 L 11 28 Z M 30 19 L 20 19 L 25 14 Z";
             }
             Path {
+                stroke: #1e1e1e; stroke-width: 1.2px;
                 width: parent.width; height: parent.height; viewbox-width: 50; viewbox-height: 50;
                 fill: #302432; commands: "M 35 27 Q 32 30 30 27 Q 32 23 35 27 Z M 20 27 Q 18 30 15 27 Q 18 23 20 27 Z";
             }
         }
+        // Gold: Wolf, upright.
         if art.animal == 4 && !root.face.reversed : Rectangle {
             Path {
+                stroke: #1e1e1e; stroke-width: 1.2px;
                 width: parent.width; height: parent.height; viewbox-width: 50; viewbox-height: 50;
                 fill: #bc875d; commands: "M 9 28 L 10 9 L 21 17 L 29 17 L 40 9 L 41 28 L 25 45 Z";
             }
             Path {
+                stroke: #1e1e1e; stroke-width: 1.2px;
                 width: parent.width; height: parent.height; viewbox-width: 50; viewbox-height: 50;
                 fill: #f6dab3; commands: "M 11 25 L 25 33 L 39 25 L 35 34 L 25 43 L 15 34 Z";
             }
             Path {
+                stroke: #1e1e1e; stroke-width: 1.2px;
                 width: parent.width; height: parent.height; viewbox-width: 50; viewbox-height: 50;
                 fill: #302432; commands: "M 15 23 Q 18 20 20 23 Q 18 27 15 23 Z M 30 23 Q 32 20 35 23 Q 32 27 30 23 Z";
             }
         }
+        // Gold: Wolf, reversed.
         if art.animal == 4 && root.face.reversed : Rectangle {
             Path {
+                stroke: #1e1e1e; stroke-width: 1.2px;
                 width: parent.width; height: parent.height; viewbox-width: 50; viewbox-height: 50;
                 fill: #bc875d; commands: "M 41 22 L 40 41 L 29 33 L 21 33 L 10 41 L 9 22 L 25 5 Z";
             }
             Path {
+                stroke: #1e1e1e; stroke-width: 1.2px;
                 width: parent.width; height: parent.height; viewbox-width: 50; viewbox-height: 50;
                 fill: #f6dab3; commands: "M 39 25 L 25 17 L 11 25 L 15 16 L 25 7 L 35 16 Z";
             }
             Path {
+                stroke: #1e1e1e; stroke-width: 1.2px;
                 width: parent.width; height: parent.height; viewbox-width: 50; viewbox-height: 50;
                 fill: #302432; commands: "M 35 27 Q 32 30 30 27 Q 32 23 35 27 Z M 20 27 Q 18 30 15 27 Q 18 23 20 27 Z";
             }
         }
+        // Bishop: Elephant, upright.
         if art.animal == 5 && !root.face.reversed : Rectangle {
             Path {
+                stroke: #1e1e1e; stroke-width: 1.2px;
                 width: parent.width; height: parent.height; viewbox-width: 50; viewbox-height: 50;
                 fill: #70c5fa; commands: "M 17 16 Q 25 10 33 16 Q 48 10 46 27 Q 44 39 33 34 L 32 41 Q 28 48 21 43 L 21 34 Q 5 40 4 26 Q 2 12 17 16 Z";
             }
             Path {
+                stroke: #1e1e1e; stroke-width: 1.2px;
                 width: parent.width; height: parent.height; viewbox-width: 50; viewbox-height: 50;
                 fill: #f2a9cc; commands: "M 14 20 Q 4 17 8 29 Q 12 34 16 29 Z M 36 20 Q 46 17 42 29 Q 38 34 34 29 Z";
             }
             Path {
+                stroke: #1e1e1e; stroke-width: 1.2px;
                 width: parent.width; height: parent.height; viewbox-width: 50; viewbox-height: 50;
                 fill: #302432; commands: "M 15 23 Q 18 20 20 23 Q 18 27 15 23 Z M 30 23 Q 32 20 35 23 Q 32 27 30 23 Z";
             }
         }
+        // Bishop: Elephant, reversed.
         if art.animal == 5 && root.face.reversed : Rectangle {
             Path {
+                stroke: #1e1e1e; stroke-width: 1.2px;
                 width: parent.width; height: parent.height; viewbox-width: 50; viewbox-height: 50;
                 fill: #70c5fa; commands: "M 33 34 Q 25 40 17 34 Q 2 40 4 23 Q 6 11 17 16 L 18 9 Q 22 2 29 7 L 29 16 Q 45 10 46 24 Q 48 38 33 34 Z";
             }
             Path {
+                stroke: #1e1e1e; stroke-width: 1.2px;
                 width: parent.width; height: parent.height; viewbox-width: 50; viewbox-height: 50;
                 fill: #f2a9cc; commands: "M 36 30 Q 46 33 42 21 Q 38 16 34 21 Z M 14 30 Q 4 33 8 21 Q 12 16 16 21 Z";
             }
             Path {
+                stroke: #1e1e1e; stroke-width: 1.2px;
                 width: parent.width; height: parent.height; viewbox-width: 50; viewbox-height: 50;
                 fill: #302432; commands: "M 35 27 Q 32 30 30 27 Q 32 23 35 27 Z M 20 27 Q 18 30 15 27 Q 18 23 20 27 Z";
             }
         }
+        // Rook: Giraffe, upright.
         if art.animal == 6 && !root.face.reversed : Rectangle {
             Path {
+                stroke: #1e1e1e; stroke-width: 1.2px;
                 width: parent.width; height: parent.height; viewbox-width: 50; viewbox-height: 50;
                 fill: #ffd06e; commands: "M 9 19 L 15 14 L 15 7 L 20 7 L 21 13 L 29 13 L 31 7 L 36 7 L 35 16 L 43 21 L 35 29 L 33 43 L 17 43 L 15 29 Z";
             }
             Path {
+                stroke: #1e1e1e; stroke-width: 1.2px;
                 width: parent.width; height: parent.height; viewbox-width: 50; viewbox-height: 50;
                 fill: #a76443; commands: "M 9 20 L 16 17 L 17 23 Z M 34 17 L 41 20 L 33 23 Z M 18 32 L 25 29 L 30 34 L 25 38 Z";
             }
             Path {
+                stroke: #1e1e1e; stroke-width: 1.2px;
                 width: parent.width; height: parent.height; viewbox-width: 50; viewbox-height: 50;
                 fill: #302432; commands: "M 15 23 Q 18 20 20 23 Q 18 27 15 23 Z M 30 23 Q 32 20 35 23 Q 32 27 30 23 Z";
             }
         }
+        // Rook: Giraffe, reversed.
         if art.animal == 6 && root.face.reversed : Rectangle {
             Path {
+                stroke: #1e1e1e; stroke-width: 1.2px;
                 width: parent.width; height: parent.height; viewbox-width: 50; viewbox-height: 50;
                 fill: #ffd06e; commands: "M 41 31 L 35 36 L 35 43 L 30 43 L 29 37 L 21 37 L 19 43 L 14 43 L 15 34 L 7 29 L 15 21 L 17 7 L 33 7 L 35 21 Z";
             }
             Path {
+                stroke: #1e1e1e; stroke-width: 1.2px;
                 width: parent.width; height: parent.height; viewbox-width: 50; viewbox-height: 50;
                 fill: #a76443; commands: "M 41 30 L 34 33 L 33 27 Z M 16 33 L 9 30 L 17 27 Z M 32 18 L 25 21 L 20 16 L 25 12 Z";
             }
             Path {
+                stroke: #1e1e1e; stroke-width: 1.2px;
                 width: parent.width; height: parent.height; viewbox-width: 50; viewbox-height: 50;
                 fill: #302432; commands: "M 35 27 Q 32 30 30 27 Q 32 23 35 27 Z M 20 27 Q 18 30 15 27 Q 18 23 20 27 Z";
             }
         }
+        // King: Lion, upright.
         if art.animal == 7 && !root.face.reversed : Rectangle {
             Path {
+                stroke: #1e1e1e; stroke-width: 1.2px;
                 width: parent.width; height: parent.height; viewbox-width: 50; viewbox-height: 50;
                 fill: #ef8e2e; commands: "M 25 4 L 32 9 L 40 8 L 42 16 L 47 24 L 42 31 L 41 40 L 32 40 L 25 46 L 18 40 L 9 40 L 8 31 L 3 24 L 8 16 L 10 8 L 18 9 Z";
             }
             Path {
+                stroke: #1e1e1e; stroke-width: 1.2px;
                 width: parent.width; height: parent.height; viewbox-width: 50; viewbox-height: 50;
                 fill: #ffd16b; commands: "M 10 25 Q 10 13 25 13 Q 40 13 40 25 Q 40 39 25 40 Q 10 39 10 25 Z";
             }
             Path {
+                stroke: #1e1e1e; stroke-width: 1.2px;
                 width: parent.width; height: parent.height; viewbox-width: 50; viewbox-height: 50;
                 fill: #302432; commands: "M 15 23 Q 18 20 20 23 Q 18 27 15 23 Z M 30 23 Q 32 20 35 23 Q 32 27 30 23 Z";
             }
         }
+        // King: Lion, reversed.
         if art.animal == 7 && root.face.reversed : Rectangle {
             Path {
+                stroke: #1e1e1e; stroke-width: 1.2px;
                 width: parent.width; height: parent.height; viewbox-width: 50; viewbox-height: 50;
                 fill: #ef8e2e; commands: "M 25 46 L 18 41 L 10 42 L 8 34 L 3 26 L 8 19 L 9 10 L 18 10 L 25 4 L 32 10 L 41 10 L 42 19 L 47 26 L 42 34 L 40 42 L 32 41 Z";
             }
             Path {
+                stroke: #1e1e1e; stroke-width: 1.2px;
                 width: parent.width; height: parent.height; viewbox-width: 50; viewbox-height: 50;
                 fill: #ffd16b; commands: "M 40 25 Q 40 37 25 37 Q 10 37 10 25 Q 10 11 25 10 Q 40 11 40 25 Z";
             }
             Path {
+                stroke: #1e1e1e; stroke-width: 1.2px;
                 width: parent.width; height: parent.height; viewbox-width: 50; viewbox-height: 50;
                 fill: #302432; commands: "M 35 27 Q 32 30 30 27 Q 32 23 35 27 Z M 20 27 Q 18 30 15 27 Q 18 23 20 27 Z";
             }
         }
+        // Promoted pawn: Hen, upright.
         if art.animal == 8 && !root.face.reversed : Rectangle {
             Path {
+                stroke: #1e1e1e; stroke-width: 1.2px;
                 width: parent.width; height: parent.height; viewbox-width: 50; viewbox-height: 50;
                 fill: #fff7e8; commands: "M 8 29 Q 8 15 25 14 Q 42 15 42 29 Q 42 43 25 43 Q 8 43 8 29 Z";
             }
             Path {
+                stroke: #1e1e1e; stroke-width: 1.2px;
                 width: parent.width; height: parent.height; viewbox-width: 50; viewbox-height: 50;
                 fill: #e74f43; commands: "M 17 16 Q 12 4 20 7 Q 24 0 27 9 Q 35 2 34 15 Z M 19 26 L 32 26 L 25 33 Z";
             }
             Path {
+                stroke: #1e1e1e; stroke-width: 1.2px;
                 width: parent.width; height: parent.height; viewbox-width: 50; viewbox-height: 50;
                 fill: #302432; commands: "M 15 23 Q 18 20 20 23 Q 18 27 15 23 Z M 30 23 Q 32 20 35 23 Q 32 27 30 23 Z";
             }
         }
+        // Promoted pawn: Hen, reversed.
         if art.animal == 8 && root.face.reversed : Rectangle {
             Path {
+                stroke: #1e1e1e; stroke-width: 1.2px;
                 width: parent.width; height: parent.height; viewbox-width: 50; viewbox-height: 50;
                 fill: #fff7e8; commands: "M 42 21 Q 42 35 25 36 Q 8 35 8 21 Q 8 7 25 7 Q 42 7 42 21 Z";
             }
             Path {
+                stroke: #1e1e1e; stroke-width: 1.2px;
                 width: parent.width; height: parent.height; viewbox-width: 50; viewbox-height: 50;
                 fill: #e74f43; commands: "M 33 34 Q 38 46 30 43 Q 26 50 23 41 Q 15 48 16 35 Z M 31 24 L 18 24 L 25 17 Z";
             }
             Path {
+                stroke: #1e1e1e; stroke-width: 1.2px;
                 width: parent.width; height: parent.height; viewbox-width: 50; viewbox-height: 50;
                 fill: #302432; commands: "M 35 27 Q 32 30 30 27 Q 32 23 35 27 Z M 20 27 Q 18 30 15 27 Q 18 23 20 27 Z";
             }

@@ -1,10 +1,11 @@
 use crate::{
     board_view::{self, HAND},
-    store::{Puzzle, Store, PATTERNS, PATTERN_LABELS, RANKS},
-    AppWindow,
+    store::{rank_display, Puzzle, Store, CHALLENGE_TAB, LONG_MATE_TAB, MOVE_COUNTS, RULES},
+    AppWindow, PuzzlePattern,
 };
 use shogi_core_engine::{
-    eval::evaluate, search::best_move, Color, Move, PieceKind, Position, Repetition,
+    eval::evaluate, mate::MateSolver, search::best_move, Color, Move, PieceKind, Position,
+    Repetition,
 };
 use std::{
     sync::{
@@ -105,6 +106,10 @@ struct Challenge {
     until: Instant,
     score: i32,
     streak: i32,
+    best_streak: i32,
+    attempts: i32,
+    active_attempt: bool,
+    previous_best: i32,
     ended: bool,
 }
 struct Job {
@@ -182,7 +187,7 @@ pub struct Session {
     puzzle_index: usize,
     pool_key: Option<(usize, usize)>,
     line_cursor: usize,
-    clean: bool,
+    retried: bool,
     completed: bool,
     ended: bool,
     source: Option<Source>,
@@ -215,7 +220,7 @@ impl Session {
             puzzle_index: 0,
             pool_key: None,
             line_cursor: 0,
-            clean: true,
+            retried: false,
             completed: false,
             ended: false,
             source: None,
@@ -246,13 +251,11 @@ impl Session {
         self.notice.clear();
         self.best(ui);
         self.browse(ui, 0, 0);
-        let [solves, streak, today_wins, today_losses, wins, losses] =
+        let [solves, streak, today_wins, today_losses, _, _] =
             self.store.as_ref().map_or([0; 6], Store::dashboard);
-        ui.set_today_solved(format!("Today Solved: {solves}").into());
-        ui.set_daily_streak(format!("Day Streak: {streak}").into());
-        ui.set_win_loss(
-            format!("Today W-L: {today_wins}-{today_losses}  ·  Total W-L: {wins}-{losses}").into(),
-        );
+        ui.set_today_solved(solves.to_string().into());
+        ui.set_daily_streak(streak.to_string().into());
+        ui.set_win_loss(format!("{today_wins}-{today_losses}").into());
         ui.set_challenge_finished(false);
         ui.set_drawer(false);
         ui.set_confirm_home(false);
@@ -260,31 +263,63 @@ impl Session {
         ui.set_screen(0);
     }
     fn best(&self, ui: &AppWindow) {
-        let best = self.store.as_ref().map_or(0, |db| db.get("challenge-best"));
+        let best = self.store.as_ref().map_or(0, |db| db.challenge_best(0));
         ui.set_best_record(format!("Best score: {best} · 60 seconds").into());
+        self.challenge_best(ui, ui.get_challenge_mode());
     }
-    pub fn browse(&self, ui: &AppWindow, tab: usize, index: usize) {
-        let (rank, score) = self.store.as_ref().map_or((0, 0), |db| {
-            (db.get("rank_tier").clamp(0, 17), db.get("rank_progress"))
-        });
+    pub fn challenge_best(&self, ui: &AppWindow, mode: i32) {
+        let best = self
+            .store
+            .as_ref()
+            .map_or(0, |db| db.challenge_best(mode.max(0) as usize));
+        ui.set_challenge_best(best);
+    }
+    fn render_rank(&self, ui: &AppWindow) {
+        let (rank, score) = rank_display(self.store.as_ref().map_or(320.0, Store::rating));
         ui.set_rank_progress(score as f32 / 100.0);
-        ui.set_rank_progress_label(format!("{} · {score}% progress", RANKS[rank as usize]).into());
-        let pattern = (tab == 2).then(|| PATTERNS[index.min(PATTERNS.len() - 1)]);
-        let rows = [1, 3, 5, 7, 9]
-            .into_iter()
-            .map(|plies| {
-                let (count, accuracy) = self
-                    .store
-                    .as_ref()
-                    .map_or((0, None), |db| db.mode_accuracy(plies, pattern));
-                let accuracy = accuracy.map_or_else(|| "—".into(), |percent| format!("{percent}%"));
-                format!("{plies}  ·  {count} solved  ·  {accuracy}").into()
-            })
-            .collect();
-        ui.set_puzzle_accuracy(board_view::model(rows));
-        if tab < 5 {
-            ui.set_status("".into())
-        }
+        ui.set_current_rank(rank.as_str().into());
+        let next_rank = if rank == "7-Dan" {
+            "Highest Rank".into()
+        } else {
+            format!("{score:.1}% Progress to Next Rank")
+        };
+        ui.set_next_rank_progress(next_rank.into());
+        ui.set_rank_progress_label(format!("{rank} · {score:.1}% progress").into());
+        ui.set_ranking_rules_text(RULES.into());
+    }
+
+    pub fn browse(&self, ui: &AppWindow, tab: usize, _index: usize) {
+        self.render_rank(ui);
+        let rows = if let (Some(db), Some(&plies)) = (
+            self.store.as_ref(),
+            tab.checked_sub(1).and_then(|i| MOVE_COUNTS.get(i)),
+        ) {
+            db.patterns(plies)
+                .unwrap_or_default()
+                .into_iter()
+                .map(|(tag, available)| {
+                    let (solved, accuracy) = db.mode_accuracy(plies as i32, Some(&tag));
+                    let accuracy =
+                        accuracy.map_or_else(|| "—".into(), |percent| format!("{percent}%"));
+                    PuzzlePattern {
+                        label: if tag == "Uncategorized" {
+                            format!("Uncategorized {plies}-Move").into()
+                        } else {
+                            tag.into()
+                        },
+                        detail: format!(
+                            "{available} puzzles · {solved} solved · {accuracy} accuracy"
+                        )
+                        .into(),
+                        available: available > 0,
+                    }
+                })
+                .collect()
+        } else {
+            Vec::new()
+        };
+        ui.set_puzzle_patterns(board_view::model(rows));
+        ui.set_status("".into());
     }
     pub fn start_game(
         &mut self,
@@ -332,10 +367,14 @@ impl Session {
         self.pool_key = Some((tab, index));
         ui.set_drawer(false);
         ui.set_confirm_home(false);
-        self.challenge = (tab == 5).then(|| Challenge {
+        self.challenge = (tab == CHALLENGE_TAB).then(|| Challenge {
             until: Instant::now() + Duration::from_secs(60),
             score: 0,
             streak: 0,
+            best_streak: 0,
+            attempts: 0,
+            active_attempt: false,
+            previous_best: self.store.as_ref().map_or(0, |db| db.challenge_best(index)),
             ended: false,
         });
         self.load_puzzle(ui);
@@ -375,7 +414,7 @@ impl Session {
         self.flipped = self.initial_flip;
         self.undo.clear();
         self.line_cursor = 0;
-        self.clean = true;
+        self.retried = false;
         self.completed = false;
         self.ended = false;
         self.notice.clear();
@@ -476,19 +515,33 @@ impl Session {
             self.render(ui)
         }
     }
-    fn record(&mut self, result: &str, change: i32) {
+    fn record(&mut self, result: &str) {
         if let Some(db) = &self.store {
-            if db.record(self.puzzle(), result, change).is_err() {
+            if db
+                .record(
+                    self.puzzle(),
+                    result,
+                    self.mode == Mode::Mate
+                        && self
+                            .pool_key
+                            .is_some_and(|(tab, _)| tab < 6 || tab == LONG_MATE_TAB),
+                    self.retried,
+                )
+                .is_err()
+            {
                 self.notice = "Progress could not be saved.".into();
             }
         }
     }
     fn penalty(&mut self, result: &str) {
-        self.clean = false;
         if let Some(rush) = &mut self.challenge {
             rush.streak = 0;
+            if result == "loss" && rush.active_attempt {
+                rush.attempts += 1;
+                rush.active_attempt = false;
+            }
         }
-        self.record(result, -8);
+        self.record(result);
     }
     fn human_move(&mut self, ui: &AppWindow, action: Move) {
         self.check_time(Instant::now());
@@ -497,30 +550,55 @@ impl Session {
             return;
         }
         if matches!(self.mode, Mode::Mate | Mode::Challenge) {
+            if let Some(rush) = &mut self.challenge {
+                rush.active_attempt = true;
+            }
+            let remaining = self
+                .puzzle()
+                .map_or(0, |p| p.line.len().saturating_sub(self.line_cursor + 1));
             let correct = self
                 .puzzle()
                 .and_then(|p| p.line.get(self.line_cursor))
                 .is_some_and(|m| *m == action.to_usi());
-            let one_move = self.puzzle().is_some_and(|p| p.plies == 1);
             self.push(action);
-            let immediate_mate =
-                self.legal.is_empty() && self.position.in_check(self.position.side_to_move);
-            if !correct && !(one_move && immediate_mate) {
-                let defense = self.legal.iter().copied().max_by_key(|reply| {
-                    (
-                        reply.to == action.to,
-                        reply.piece == PieceKind::King,
-                        self.position.piece_at(reply.to).is_some(),
-                    )
-                });
-                if let Some(reply) = defense {
-                    self.push(reply);
+            if !correct {
+                let mut solver = MateSolver::new(self.human);
+                if let Some(line) = solver.line(&self.position, remaining as u8) {
+                    let solution = &mut self.puzzle_pool[self.puzzle_index].line;
+                    solution.truncate(self.line_cursor);
+                    solution.push(action.to_usi());
+                    solution.extend(line.into_iter().map(Move::to_usi));
+                } else {
+                    let mut replies = self.legal.clone();
+                    replies.sort_by_key(|reply| {
+                        std::cmp::Reverse((
+                            reply.to == action.to,
+                            reply.piece == PieceKind::King,
+                            self.position.piece_at(reply.to).is_some(),
+                        ))
+                    });
+                    let defense = replies
+                        .iter()
+                        .copied()
+                        .find(|&reply| {
+                            if !self.position.in_check(self.position.side_to_move) || remaining == 0
+                            {
+                                return true;
+                            }
+                            let mut position = self.position.clone();
+                            position.play(reply).is_ok()
+                                && !solver.forces_mate(&position, remaining as u8 - 1)
+                        })
+                        .or_else(|| replies.first().copied());
+                    if let Some(reply) = defense {
+                        self.push(reply);
+                    }
+                    self.ended = true;
+                    self.penalty("loss");
+                    self.notice = "Wrong Move — King Escapes!".into();
+                    self.render(ui);
+                    return;
                 }
-                self.ended = true;
-                self.penalty("loss");
-                self.notice = "Wrong Move — King Escapes!".into();
-                self.render(ui);
-                return;
             }
             self.line_cursor += 1;
             let defense = self
@@ -540,13 +618,16 @@ impl Session {
                 }
             } else {
                 self.completed = true;
-                self.record("win", if self.clean { 12 } else { 0 });
+                self.record("win");
                 if let Some(rush) = &mut self.challenge {
                     rush.score += 1;
                     rush.streak += 1;
-                    if let Some(db) = &self.store {
-                        if rush.score > db.get("challenge-best")
-                            && db.save("challenge-best", rush.score).is_err()
+                    rush.best_streak = rush.best_streak.max(rush.streak);
+                    rush.attempts += 1;
+                    rush.active_attempt = false;
+                    if let (Some(db), Some((_, mode))) = (&self.store, self.pool_key) {
+                        if rush.score > rush.previous_best
+                            && db.save_challenge_best(mode, rush.score).is_err()
                         {
                             self.notice = "Best score could not be saved.".into();
                         }
@@ -613,14 +694,14 @@ impl Session {
         self.notice
             .push_str(&format!("{} wins.", board_view::name(winner)));
         if self.mode == Mode::Computer {
-            self.record(if winner == self.human { "win" } else { "loss" }, 0);
+            self.record(if winner == self.human { "win" } else { "loss" });
         }
         if self.mode == Mode::Endgame && winner != self.human {
             self.penalty("loss");
         }
         if self.mode == Mode::Endgame && winner == self.human {
             self.completed = true;
-            self.record("win", if self.clean { 12 } else { 0 });
+            self.record("win");
         }
     }
     fn schedule(&mut self) {
@@ -678,7 +759,7 @@ impl Session {
                 self.clock.turn = Instant::now();
                 self.ended = false;
                 self.completed = false;
-                self.clean = false;
+                self.retried = true;
                 self.notice.clear();
                 self.legal = self.position.legal_moves();
                 self.clear_selection();
@@ -714,7 +795,9 @@ impl Session {
             }
             2 => self.flipped = !self.flipped,
             3 if self.mode != Mode::Challenge => {
+                let retried = self.retried || self.line_cursor > 0 || !self.undo.is_empty();
                 self.reset(ui);
+                self.retried = retried;
                 return;
             }
             3 => self.notice = "The challenge clock keeps running.".into(),
@@ -729,15 +812,23 @@ impl Session {
                 && !self.challenge.as_ref().is_some_and(|rush| rush.ended) =>
             {
                 self.reset(ui);
-                self.clean = false;
+                self.retried = true;
                 return;
             }
             7 if self.completed && self.mode == Mode::Mate => {
-                if let Some(index) = self
-                    .puzzle()
-                    .and_then(|p| PATTERNS.iter().position(|tag| *tag == p.pattern))
-                {
-                    self.start_puzzles(ui, 2, index);
+                let target = self.puzzle().and_then(|p| {
+                    let tab = MOVE_COUNTS.iter().position(|&plies| plies == p.plies)? + 1;
+                    let db = self.store.as_ref()?;
+                    let index = db
+                        .patterns(p.plies)
+                        .ok()?
+                        .iter()
+                        .position(|(tag, _)| tag == &p.pattern)?
+                        + 1;
+                    Some((tab, index))
+                });
+                if let Some((tab, index)) = target {
+                    self.start_puzzles(ui, tab, index);
                     return;
                 }
             }
@@ -773,7 +864,7 @@ impl Session {
                 } else {
                     "win"
                 };
-                self.record(result, 0);
+                self.record(result);
             }
             self.notice = format!(
                 "Time is up. {} wins.",
@@ -822,37 +913,36 @@ impl Session {
         }
     }
     fn render_time(&self, ui: &AppWindow, now: Instant) {
-        let finished = self.challenge.as_ref().filter(|rush| rush.ended);
-        if ui.get_challenge_finished() != finished.is_some() {
-            ui.set_challenge_finished(finished.is_some());
-            if let Some(rush) = finished {
-                ui.set_challenge_result(
-                    format!("Final score: {}  ·  Streak: {}", rush.score, rush.streak).into(),
-                );
-            }
-        }
         ui.set_clocks(self.clock.label(self.position.side_to_move, now).into());
-        ui.set_challenge(
-            self.challenge
-                .as_ref()
-                .map_or_else(String::new, |rush| {
-                    let left = rush.until.saturating_duration_since(now);
-                    let s = if rush.ended {
-                        0
-                    } else {
-                        left.as_secs() + u64::from(left.subsec_nanos() > 0)
-                    };
-                    let best = self.store.as_ref().map_or(0, |db| db.get("challenge-best"));
-                    format!(
-                        "{:02}:{:02}   ·   Score {}   ·   Streak {}   ·   Best {best}",
-                        s / 60,
-                        s % 60,
-                        rush.score,
-                        rush.streak
-                    )
-                })
-                .into(),
-        );
+        let Some(rush) = &self.challenge else {
+            ui.set_challenge_active(false);
+            ui.set_challenge_finished(false);
+            return;
+        };
+        ui.set_challenge_active(true);
+        ui.set_challenge_finished(rush.ended);
+        let left = rush.until.saturating_duration_since(now);
+        let seconds = if rush.ended {
+            0
+        } else {
+            left.as_secs() + u64::from(left.subsec_nanos() != 0)
+        };
+        ui.set_challenge_seconds(seconds as i32);
+        ui.set_challenge_clock(format!("00:{seconds:02}").into());
+        ui.set_challenge_score(rush.score);
+        ui.set_challenge_streak(rush.streak);
+        if rush.ended {
+            let attempts = rush.attempts + i32::from(rush.active_attempt);
+            ui.set_challenge_attempts(attempts);
+            ui.set_challenge_accuracy(if attempts == 0 {
+                0
+            } else {
+                (100 * rush.score + attempts / 2) / attempts
+            });
+            ui.set_challenge_streak(rush.best_streak);
+            ui.set_challenge_best(rush.previous_best.max(rush.score));
+            ui.set_challenge_record(rush.score > rush.previous_best);
+        }
     }
     fn render(&self, ui: &AppWindow) {
         let last = self.undo.last().map(|snapshot| snapshot.action);
@@ -898,11 +988,22 @@ impl Session {
             && !self.challenge.as_ref().is_some_and(|rush| rush.ended);
         ui.set_can_advance(wrong || (self.completed && self.mode != Mode::Challenge));
         ui.set_can_retry(wrong);
-        ui.set_can_more(self.completed && self.mode == Mode::Mate);
+        ui.set_can_more(
+            self.completed
+                && self.mode == Mode::Mate
+                && self.pool_key.is_some_and(|(tab, _)| tab < 6),
+        );
+        ui.set_rated_puzzle(
+            self.mode == Mode::Mate
+                && self
+                    .pool_key
+                    .is_some_and(|(tab, _)| tab < 6 || tab == LONG_MATE_TAB),
+        );
+        self.render_rank(ui);
         ui.set_can_undo(!self.undo.is_empty() && self.mode != Mode::Challenge);
         ui.set_session_title(
             match self.mode {
-                Mode::Mate => "Mate Puzzle",
+                Mode::Mate => "Tsume Shogi",
                 Mode::Challenge => "1-Minute Challenge",
                 Mode::Endgame => "Endgame",
                 Mode::Computer => "Play vs AI",
@@ -913,14 +1014,10 @@ impl Session {
         ui.set_puzzle_info(
             self.puzzle()
                 .map_or_else(String::new, |p| {
-                    let pattern = PATTERNS
-                        .iter()
-                        .position(|tag| *tag == p.pattern)
-                        .map_or("", |i| PATTERN_LABELS[i]);
                     if self.mode == Mode::Endgame {
-                        format!("Convert the winning position · {pattern}")
+                        "Convert the winning position".into()
                     } else {
-                        format!("Mate in {} · {pattern}", p.plies)
+                        format!("Mate in {} · {}", p.plies, p.pattern)
                     }
                 })
                 .into(),

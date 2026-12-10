@@ -1,3 +1,4 @@
+mod backdrop;
 mod board_view;
 mod picker;
 mod preferences;
@@ -83,6 +84,22 @@ fn launch(
         }};
     }
     event!(on_go_home, |state, ui| state.home(&ui));
+    event!(on_challenge_mode_changed, |state, ui, mode| state
+        .challenge_best(&ui, mode));
+    #[cfg(not(target_os = "android"))]
+    ui.on_exit_requested(|| {
+        let _ = slint::quit_event_loop();
+    });
+    #[cfg(target_os = "android")]
+    {
+        let app = app.clone();
+        ui.on_exit_requested(move || {
+            if let Err(error) = finish_android(&app) {
+                eprintln!("Could not close the Android activity: {error}");
+            }
+        });
+    }
+
     event!(on_browse, |state, ui, tab, index| state.browse(
         &ui,
         tab.max(0) as usize,
@@ -142,33 +159,20 @@ fn launch(
         if let Some(ui) = weak.upgrade() {
             let appearance = ui.global::<Appearance>();
             appearance.set_backdrop(Image::default());
+            appearance.set_backdrop_version(appearance.get_backdrop_version().wrapping_add(1));
             appearance.set_image_status("".into());
             clear_preferences.borrow_mut().save_with_feedback(&ui);
         }
     });
-    let weak = ui.as_weak();
-    ui.global::<Appearance>()
-        .on_apply_hex(move |pieces, value| {
-            if let Some(ui) = weak.upgrade() {
-                let appearance = ui.global::<Appearance>();
-                let value = value.trim().trim_start_matches('#');
-                if let Some(rgb) = u32::from_str_radix(value, 16)
-                    .ok()
-                    .filter(|_| value.len() == 6)
-                {
-                    let color = Color::from_argb_encoded(0xff000000 | rgb);
-                    if pieces {
-                        appearance.set_piece_color(color)
-                    } else {
-                        appearance.set_board_color(color)
-                    }
-                    appearance.set_image_status("".into());
-                } else {
-                    appearance
-                        .set_image_status("Enter six hexadecimal digits for the color.".into());
-                }
-            }
-        });
+    ui.global::<Appearance>().on_parse_hex(|value| {
+        let value = value.trim().trim_start_matches('#');
+        u32::from_str_radix(value, 16)
+            .ok()
+            .filter(|_| value.len() == 6)
+            .map_or(Color::default(), |rgb| {
+                Color::from_argb_encoded(0xff000000 | rgb)
+            })
+    });
 
     // The worker publishes monotonic samples. The UI timer drains a one-slot
     // queue so the event loop cannot accumulate ticks while suspended.
@@ -182,9 +186,30 @@ fn launch(
     let timer = Timer::default();
     let weak = ui.as_weak();
     let runtime_preferences = preferences.clone();
+    let blur = RefCell::new(backdrop::BlurCache::new());
     timer.start(TimerMode::Repeated, Duration::from_millis(90), move || {
         if ticks.try_recv().is_ok() {
             if let Some(ui) = weak.upgrade() {
+                #[cfg(target_os = "android")]
+                if ANDROID_BACK.swap(false, std::sync::atomic::Ordering::AcqRel) {
+                    use slint::platform::{Key, WindowEvent};
+                    let back = ui.global::<BackNavigation>();
+                    back.set_handled(false);
+                    ui.window().dispatch_event(WindowEvent::KeyPressed {
+                        text: Key::Escape.into(),
+                    });
+                    ui.window().dispatch_event(WindowEvent::KeyReleased {
+                        text: Key::Escape.into(),
+                    });
+                    if !back.get_handled() {
+                        ui.invoke_navigate_back();
+                    }
+                }
+                blur.borrow_mut().update(
+                    &ui.global::<Appearance>(),
+                    ui.get_backdrop_width(),
+                    ui.get_backdrop_height(),
+                );
                 state.borrow_mut().tick(&ui, Instant::now());
                 if let Ok(selection) = selections.try_recv() {
                     picking.set(false);
@@ -197,4 +222,26 @@ fn launch(
     let result = ui.run();
     preferences.borrow_mut().save_with_feedback(&ui);
     result
+}
+
+#[cfg(target_os = "android")]
+static ANDROID_BACK: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+#[cfg(target_os = "android")]
+#[no_mangle]
+pub extern "system" fn Java_org_shogirust_app_ShogiActivity_backRequested(
+    _env: jni::JNIEnv<'_>,
+    _class: jni::objects::JClass<'_>,
+) {
+    ANDROID_BACK.store(true, std::sync::atomic::Ordering::Release);
+}
+
+#[cfg(target_os = "android")]
+fn finish_android(app: &slint::android::AndroidApp) -> jni::errors::Result<()> {
+    // NativeActivity owns the VM and global activity reference while the app runs.
+    let vm = unsafe { jni::JavaVM::from_raw(app.vm_as_ptr().cast()) }?;
+    let mut env = vm.attach_current_thread()?;
+    let activity = unsafe { jni::objects::JObject::from_raw(app.activity_as_ptr().cast()) };
+    env.call_method(&activity, "finishFromRust", "()V", &[])?;
+    Ok(())
 }

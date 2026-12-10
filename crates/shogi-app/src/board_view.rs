@@ -13,14 +13,14 @@ pub const HAND: [PieceKind; 7] = [
     PieceKind::Rook,
 ];
 const PIECES: [(&str, &str, &str, &str, &str, &str, u8, i32); 14] = [
-    ("Pawn", "歩", "歩", "兵", "P", "Fuhyo", 0b00000001, 0),
-    ("Lance", "香", "香", "車", "L", "Kyosha", 0b00000001, 1),
-    ("Knight", "桂", "桂", "馬", "N", "Keima", 0b10000010, 2),
-    ("Silver", "銀", "銀", "将", "S", "Ginsho", 0b10101011, 3),
-    ("Gold", "金", "金", "将", "G", "Kinsho", 0b11010111, 4),
-    ("Bishop", "角", "角", "行", "B", "Kakugyo", 0b10101010, 5),
-    ("Rook", "飛", "飛", "車", "R", "Hisha", 0b01010101, 6),
-    ("King", "玉", "玉", "将", "K", "Gyokusho", 0b11111111, 7),
+    ("Pawn", "歩", "歩", "兵", "P", "Fu", 0b00000001, 0),
+    ("Lance", "香", "香", "車", "L", "Kyo", 0b00000001, 1),
+    ("Knight", "桂", "桂", "馬", "N", "Kei", 0b10000010, 2),
+    ("Silver", "銀", "銀", "将", "S", "Gin", 0b10101011, 3),
+    ("Gold", "金", "金", "将", "G", "Kin", 0b11010111, 4),
+    ("Bishop", "角", "角", "行", "B", "Kaku", 0b10101010, 5),
+    ("Rook", "飛", "飛", "車", "R", "Hi", 0b01010101, 6),
+    ("King", "玉", "玉", "将", "K", "Gyoku", 0b11111111, 7),
     (
         "Promoted Pawn",
         "と",
@@ -37,7 +37,7 @@ const PIECES: [(&str, &str, &str, &str, &str, &str, u8, i32); 14] = [
         "成",
         "香",
         "+L",
-        "Narikyo",
+        "Nari-kyo",
         0b11010111,
         1,
     ),
@@ -47,7 +47,7 @@ const PIECES: [(&str, &str, &str, &str, &str, &str, u8, i32); 14] = [
         "成",
         "桂",
         "+N",
-        "Narikei",
+        "Nari-kei",
         0b11010111,
         2,
     ),
@@ -57,12 +57,12 @@ const PIECES: [(&str, &str, &str, &str, &str, &str, u8, i32); 14] = [
         "成",
         "銀",
         "+S",
-        "Narigin",
+        "Nari-gin",
         0b11010111,
         3,
     ),
-    ("Horse", "馬", "龍", "馬", "+B", "Ryuma", 0b11111111, 5),
-    ("Dragon", "龍", "龍", "王", "+R", "Ryuou", 0b11111111, 6),
+    ("Horse", "馬", "龍", "馬", "+B", "Uma", 0b11111111, 5),
+    ("Dragon", "龍", "龍", "王", "+R", "Ryu", 0b11111111, 6),
 ];
 pub fn name(c: Color) -> &'static str {
     if c == Color::Sente {
@@ -83,6 +83,11 @@ fn face(piece: PieceKind, c: Color, reversed: bool) -> PieceFace {
     };
     PieceFace {
         kind: animal,
+        glyph_index: if piece == PieceKind::King && c == Color::Sente {
+            14
+        } else {
+            piece as i32
+        },
         single: single.into(),
         upper: upper.into(),
         lower: lower.into(),
@@ -112,6 +117,7 @@ pub fn cells(
                 face: piece.map_or_else(
                     || PieceFace {
                         kind: -1,
+                        glyph_index: -1,
                         ..Default::default()
                     },
                     |(c, k)| face(k, c, (c == Color::Gote) ^ flipped),
@@ -160,11 +166,11 @@ pub fn demo(kind: usize, promote: bool) -> (Position, String) {
     } else {
         kind.min(7)
     };
-    let (_, _, upper, lower, _, romaji, _, _) = PIECES[i];
+    let (name, _, _, _, _, romaji, _, _) = PIECES[i];
     let piece = [
         "P", "L", "N", "S", "G", "B", "R", "K", "+P", "+L", "+N", "+S", "+B", "+R",
     ][i];
     let p = Position::from_sfen(&format!("k8/9/9/9/4{piece}4/3p1p3/9/9/9 b - 1"))
         .expect("tutorial diagram");
-    (p, format!("{} · {upper}{lower} · {romaji}", PIECES[i].0))
+    (p, format!("{name} ({romaji})"))
 }

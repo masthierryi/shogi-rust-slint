@@ -2,6 +2,13 @@ import { PageScroll, ChoiceBox } from "scroll.slint";
 import { Action, SectionTitle, Label, Note, Panel, Caption, Theme } from "theme.slint";
 import { GameBoard, BoardCell } from "board.slint";
 
+component GlossaryEntry inherits VerticalLayout {
+    in property <string> term;
+    in property <string> definition;
+    spacing: 5px;
+    SectionTitle { text: root.term; color: Theme.accent; font-weight: 700; horizontal-alignment: left; }
+    Note { text: root.definition; wrap: word-wrap; horizontal-alignment: left; }
+}
 component RuleCard inherits Panel {
     in property <string> title;
     in property <string> body;
@@ -31,14 +38,18 @@ export component Tutorial inherits Rectangle {
                     spacing: 5px;
                     Action { text: "Pawn rules"; clicked => { root.jump(pawns.y); } }
                     Action { text: "Repetition"; clicked => { root.jump(draws.y); } }
+                    Action { text: "Glossary"; clicked => { root.jump(glossary.y); } }
                 }
             }
             demo := Panel {
                 SectionTitle { text: "Piece movement"; }
                 Note { text: "Tap the center piece to reveal its legal moves."; }
                 selector := ChoiceBox {
-                    min-height: 44px; model: ["Pawn", "Lance", "Knight", "Silver", "Gold", "Bishop", "Rook", "King"];
-                    selected => { root.preview(self.current-index, root.promoted, 40); }
+                    min-height: 44px; model: ["Pawn (Fu)", "Lance (Kyo)", "Knight (Kei)", "Silver (Gin)", "Gold (Kin)", "Bishop (Kaku)", "Rook (Hi)", "King (Gyoku)"];
+                    selected => {
+                        if self.current-index == 4 || self.current-index == 7 { root.promoted = false; }
+                        root.preview(self.current-index, root.promoted, 40);
+                    }
                 }
                 HorizontalLayout {
                     spacing: 5px;
@@ -53,11 +64,23 @@ export component Tutorial inherits Rectangle {
                 GameBoard { height: round((min(340px, root.width * 0.85)) / 1px) * 1px; stands: false; cells: root.cells;
                     square-pressed(square) => { root.preview(selector.current-index, root.promoted, square); } }
             }
-            drops := RuleCard { title: "Drops "; body: "A capture goes to your stand in its original form. On a later turn, place it on an empty square instead of moving. A dropped piece starts unpromoted and must have a possible future move."; }
-            promotion := RuleCard { title: "Promotion zone"; body: "The last three ranks are your promotion zone. Eligible pieces may promote when they start or finish a move there. A pawn, lance, or knight must promote if it would have no future move."; }
-            pawns := RuleCard { title: "Two pawns on a file "; body: "You may not drop an unpromoted pawn in a file already containing one of your unpromoted pawns. A promoted pawn does not count."; }
-            RuleCard { title: "Pawn-drop mate "; body: "A pawn drop may give check, but it must leave an escape. Checkmate by moving a pawn that is already on the board is legal."; }
-            draws := RuleCard { title: "Fourfold repetition "; body: "Four occurrences of the same board, hands, and side to move normally end in a draw. A player who checks continuously throughout the repetition loses."; }
+            drops := RuleCard { title: "Drops (Uchi)"; body: "A capture goes to your stand in its original form. On a later turn, place it on an empty square instead of moving. A dropped piece starts unpromoted and must have a possible future move."; }
+            promotion := RuleCard { title: "Promotion (Nari)"; body: "The last three ranks are your promotion zone. Eligible pieces may promote when they start or finish a move there. A pawn, lance, or knight must promote if it would have no future move. In Japanese, promotion is Nari (成). Add -nari to the short name when announcing promotion: Fu-nari (歩成), Gin-nari (銀成), Kei-nari (桂成), Kyo-nari (香成), Kaku-nari (角成), and Hi-nari (飛成). The resulting pieces are called Tokin, Nari-gin, Nari-kei, Nari-kyo, Uma, and Ryu."; }
+            pawns := RuleCard { title: "Two pawns on a file (Nifu)"; body: "You may not drop an unpromoted pawn in a file already containing one of your unpromoted pawns. A promoted pawn does not count."; }
+            RuleCard { title: "Pawn-drop mate (Uchifuzume)"; body: "A pawn drop may give check, but it must leave an escape. Checkmate by moving a pawn that is already on the board is legal."; }
+            draws := RuleCard { title: "Fourfold repetition (Sennichite)"; body: "Four occurrences of the same board, hands, and side to move normally end in a draw. A player who checks continuously throughout the repetition loses."; }
+            glossary := Panel {
+                SectionTitle { text: "Shogi Glossary"; }
+                GlossaryEntry { term: "Atama kin"; definition: "A gold move or drop directly in front of the enemy king, often giving mate."; }
+                GlossaryEntry { term: "Gote"; definition: "The second player, who moves second."; }
+                GlossaryEntry { term: "Kakoi"; definition: "A castle formation that shelters the king."; }
+                GlossaryEntry { term: "Komadai"; definition: "The stand holding captured pieces available to drop."; }
+                GlossaryEntry { term: "Oute"; definition: "Check, an attack on the king."; }
+                GlossaryEntry { term: "Sente"; definition: "The first player, who moves first."; }
+                GlossaryEntry { term: "Tesuji"; definition: "A recurring tactical technique."; }
+                GlossaryEntry { term: "Tsume shogi"; definition: "A checkmate puzzle in which every attacking move gives check."; }
+                GlossaryEntry { term: "Tsumi"; definition: "Checkmate, when the king cannot escape check."; }
+            }
         }
     }
     Action {

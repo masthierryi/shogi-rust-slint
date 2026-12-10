@@ -1,5 +1,5 @@
 import { Theme, Label, Card, Caption } from "theme.slint";
-import { BoardSurface } from "appearance.slint";
+import { Appearance, BoardSurface } from "appearance.slint";
 import { PieceTile, PieceFace } from "pieces.slint";
 
 export struct BoardCell { square: int, face: PieceFace, marker: int, selected: bool, description: string }
@@ -34,34 +34,38 @@ export component GameBoard inherits Rectangle {
     in property <[InHand]> bottom-hand;
     in property <bool> flipped;
     in property <bool> stands: true;
+    in property <bool> show-local-backdrop: true;
     in property <int> last-from: -1;
     in property <int> last-to: -1;
     callback square-pressed(int);
     callback hand-pressed(bool, int);
-    private property <length> margin: 21px;
+    private property <length> file-strip-height: 21px;
+    private property <length> outer-padding: 20px;
     private property <length> stand-height: round((root.stands ? 46px : 0px) / 1px) * 1px;
-    private property <length> max-side: round((max(0px, min(root.width - root.margin, (root.height - 2 * root.stand-height - root.margin - 20px) / 1.08))) / 1px) * 1px;
+    private property <length> max-side: max(0px, min(root.width - 2 * root.outer-padding,
+        (root.height - 2 * root.stand-height - root.file-strip-height - 20px) / 1.08));
     private property <length> cell-size: round((floor(root.max-side / 9px) * 1px) / 1px) * 1px;
     private property <length> side: round((root.cell-size * 9) / 1px) * 1px;
     private property <length> cell-height: round((root.cell-size * 1.08) / 1px) * 1px;
-    private property <length> group-height: round((root.cell-height * 9 + root.margin + 2 * root.stand-height + 20px) / 1px) * 1px;
+    private property <length> group-height: round((root.cell-height * 9 + root.file-strip-height + 2 * root.stand-height + 20px) / 1px) * 1px;
     private property <length> top: round((min(36px, max(0px, (root.height - root.group-height) / 2))) / 1px) * 1px;
-    private property <length> left: round(((root.width - root.side - root.margin) / 2) / 1px) * 1px;
     if root.stands : CaptureStand {
-        x: root.left; y: root.top; width: round((root.side + root.margin) / 1px) * 1px; height: root.stand-height;
+        x: field.x; y: root.top; width: field.width; height: root.stand-height;
         label: root.flipped ? "Sente" : "Gote"; pieces: root.top-hand;
         pressed(kind) => { root.hand-pressed(true, kind); }
     }
     field := Rectangle {
-        x: root.left; y: round((root.top + root.stand-height + root.margin + 7px) / 1px) * 1px; width: root.side; height: round((root.cell-height * 9) / 1px) * 1px;
-        background: Theme.surface;
-        BoardSurface { width: parent.width; height: parent.height; }
+        x: (parent.width - self.width) / 2;
+        y: round((root.top + root.stand-height + root.file-strip-height + 7px) / 1px) * 1px;
+        width: root.side; height: round((root.cell-height * 9) / 1px) * 1px;
+        background: transparent;
+        BoardSurface { width: parent.width; height: parent.height; show-backdrop: root.show-local-backdrop; }
         for cell[i] in root.cells : Rectangle {
             x: round((mod(i, 9) * root.cell-size) / 1px) * 1px; y: round((floor(i / 9) * root.cell-height) / 1px) * 1px;
             width: root.cell-size; height: root.cell-height;
             background: cell.selected ? #d8ef90b0 : cell.square == root.last-from || cell.square == root.last-to ? #fff3a082 : #00000000;
-            Rectangle { x: round((parent.width - 1px) / 1px) * 1px; width: 1px; background: #463621; }
-            Rectangle { y: round((parent.height - 1px) / 1px) * 1px; height: 1px; background: #463621; }
+            Rectangle { x: round((parent.width - 1px) / 1px) * 1px; width: 1px; background: Appearance.grid-ink; }
+            Rectangle { y: round((parent.height - 1px) / 1px) * 1px; height: 1px; background: Appearance.grid-ink; }
             accessible-role: button; accessible-label: cell.description;
             accessible-action-default => { root.square-pressed(cell.square); }
             if cell.face.kind >= 0 : PieceTile {
@@ -71,35 +75,47 @@ export component GameBoard inherits Rectangle {
             if cell.marker == 1 : Rectangle {
                 x: round(((parent.width - self.width) / 2) / 1px) * 1px; y: round(((parent.height - self.height) / 2) / 1px) * 1px;
                 width: round((max(6px, parent.width * 0.24)) / 1px) * 1px; height: self.width; border-radius: round((self.width / 2) / 1px) * 1px;
-                background: #175b49;
+                background: Appearance.marker-ink;
             }
             if cell.marker == 2 : Rectangle {
                 x: round(((parent.width - self.width) / 2) / 1px) * 1px; y: round(((parent.height - self.height) / 2) / 1px) * 1px;
-                width: round((parent.width * 0.76) / 1px) * 1px; height: self.width; border-radius: round((self.width / 2) / 1px) * 1px;
-                border-width: 2px; border-color: #a52317;
+                width: round((parent.width * 0.94) / 1px) * 1px; height: self.width;
+                border-radius: round(self.width / 2px) * 1px;
+                border-width: 4px; border-color: #111820;
+                Rectangle {
+                    x: 1px; y: 1px; width: parent.width - 2px; height: self.width;
+                    border-radius: round(self.width / 2px) * 1px;
+                    border-width: 2px; border-color: Appearance.capture-ink;
+                }
             }
             TouchArea { mouse-cursor: pointer; clicked => { root.square-pressed(cell.square); } }
         }
-        Rectangle { x: 0px; width: 1px; background: #463621; }
-        Rectangle { y: 0px; height: 1px; background: #463621; }
+        Rectangle { x: 0px; width: 1px; background: Appearance.grid-ink; }
+        Rectangle { y: 0px; height: 1px; background: Appearance.grid-ink; }
         for star[i] in 4 : Rectangle {
-            width: 4px; height: 4px; border-radius: 2px; background: #463621;
+            width: 4px; height: 4px; border-radius: 2px; background: Appearance.grid-ink;
             x: round(((mod(i, 2) == 0 ? 3 : 6) * root.cell-size - 2px) / 1px) * 1px;
             y: round(((i < 2 ? 3 : 6) * root.cell-height - 2px) / 1px) * 1px;
         }
+        Rectangle { border-width: 2px; border-color: Appearance.board-rim; }
     }
-    for i in 9 : Label {
-        x: round((field.x + field.width) / 1px) * 1px; y: round((field.y + i * root.cell-height) / 1px) * 1px;
-        width: root.margin; height: root.cell-height; horizontal-alignment: center;
-        text: root.flipped ? 9 - i : i + 1; font-size: 11px;
+    for i in 9 : Rectangle {
+        x: field.x + field.width + 4px; y: field.y + i * root.cell-height;
+        width: max(0px, parent.width - self.x); height: root.cell-height;
+        background: transparent;
+        Label { width: parent.width; height: parent.height; horizontal-alignment: center;
+            text: root.flipped ? 9 - i : i + 1; font-size: 11px; font-weight: 600; color: Theme.muted; }
     }
-    for index in 9 : Label {
-        x: round((field.x + index * root.cell-size) / 1px) * 1px; y: round((field.y - root.margin) / 1px) * 1px;
-        width: root.cell-size; height: root.margin; horizontal-alignment: center;
-        text: root.flipped ? index + 1 : 9 - index; font-size: 11px;
+    for index in 9 : Rectangle {
+        x: field.x + index * root.cell-size; y: field.y - root.file-strip-height;
+        width: root.cell-size; height: root.file-strip-height;
+        background: transparent;
+        Label { width: parent.width; height: parent.height; horizontal-alignment: center;
+            text: root.flipped ? index + 1 : 9 - index; font-size: 11px; font-weight: 600; color: Theme.muted; }
     }
     if root.stands : CaptureStand {
-        x: root.left; y: round((field.y + field.height + 8px) / 1px) * 1px; width: round((root.side + root.margin) / 1px) * 1px; height: root.stand-height;
+        x: field.x; y: round((field.y + field.height + 8px) / 1px) * 1px;
+        width: field.width; height: root.stand-height;
         label: root.flipped ? "Gote" : "Sente"; pieces: root.bottom-hand;
         pressed(kind) => { root.hand-pressed(false, kind); }
     }

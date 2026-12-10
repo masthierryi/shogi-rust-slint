@@ -224,8 +224,13 @@ impl Search {
 /// Returns the best move from the last completed iteration. Levels are clamped to 1..=9.
 pub fn best_move(p: &Position, level: u8) -> Option<Move> {
     let cfg = AiLevelConfig::from_level(level);
+    best_move_with_budget(p, cfg, cfg.time_budget_ms)
+}
+
+/// Runs a configured level with an additional search time cap.
+pub fn best_move_with_budget(p: &Position, cfg: AiLevelConfig, time_cap_ms: u64) -> Option<Move> {
     let mut search = Search {
-        deadline: Instant::now() + Duration::from_millis(cfg.time_budget_ms),
+        deadline: Instant::now() + Duration::from_millis(cfg.time_budget_ms.min(time_cap_ms)),
         table: vec![None; 16384],
     };
     let noise_for = |hash| (mix(hash) % (2 * cfg.noise_cp + 1) as u64) as i32 - cfg.noise_cp;

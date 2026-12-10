@@ -9,36 +9,86 @@ export global Appearance {
     in-out property <int> piece-texture: 1;
     in-out property <float> board-opacity: 0.75;
     in-out property <float> piece-opacity: 0.75;
-    in-out property <float> board-dim: 0.22;
     in-out property <float> piece-dim: 0.12;
     in-out property <image> backdrop;
+    in-out property <image> blurred-backdrop;
+    in-out property <image> piece-glass;
+    in-out property <image> piece-glass-reversed;
+    in-out property <int> backdrop-version;
+    in-out property <float> glass-blur: 11;
+    in-out property <bool> adjusting-slider;
+    in-out property <color> grid-color: #00000000;
+    in-out property <color> board-border-color: #00000000;
+    in-out property <color> piece-border-color: #00000000;
+    out property <float> theme-luminance: luminance(Theme.page);
+    out property <float> board-luminance: board-texture == 3 ? theme-luminance + (luminance(board-color) - theme-luminance) * board-opacity : luminance(board-color);
+    out property <bool> is-board-light: board-luminance > 0.50;
+    out property <bool> dark-board: !is-board-light;
+    out property <color> grid-ink: grid-color.alpha != 0 ? grid-color : dark-board ? #f7e4bc : #463621;
+    out property <color> marker-ink: grid-color.alpha != 0 ? grid-color : dark-board ? #f3fff8 : #175b49;
+    out property <color> capture-ink: grid-color.alpha != 0 ? grid-color : dark-board ? #ffbc82 : #dc452f;
+    out property <color> board-rim: board-border-color.alpha != 0 ? board-border-color : dark-board ? #fff2d0 : #654325;
+    out property <color> piece-rim: piece-border-color.alpha != 0 ? piece-border-color : piece-texture == 3 ? #393939 : #5a402c;
+    function luminance(sample: color) -> float {
+        return (0.299 * sample.red + 0.587 * sample.green + 0.114 * sample.blue) / 255;
+    }
     in-out property <string> image-status;
     callback choose-image();
     callback clear-image;
-    callback apply-hex(bool, string);
-    out property <[string]> textures: ["Solid", "Wood", "Brushed Steel", "Frosted Glass", "Transparent"];
+    callback parse-hex(string) -> color;
+    out property <[string]> board-textures: ["Solid", "Wood", "Brushed Steel", "Glass"];
+    out property <[string]> piece-textures: ["Solid", "Wood", "Brushed Steel", "Glass", "Transparent"];
+    out property <image> glass-backdrop: glass-blur > 0 && blurred-backdrop.width > 0 ? blurred-backdrop : backdrop;
+}
+
+export component KayaGrain inherits Rectangle {
+    in property <color> base;
+    in property <bool> light: Appearance.is-board-light;
+    // Vary the bend, spacing, and sheen of adjacent growth rings.
+    for ring[i] in 20 : grain := Path {
+        x: round((i * parent.width / 20 - parent.width / 24) / 1px) * 1px;
+        width: max(2px, round(parent.width / 8px) * 1px);
+        height: parent.height;
+        property <float> scale-x: 100 * self.width / max(1px, self.height) / 42;
+        viewbox-width: 42 * self.scale-x;
+        viewbox-height: 100;
+        MoveTo { x: (18 + mod(i * 11, 14)) * grain.scale-x; y: 0; }
+        CubicTo { control-1-x: (4 + mod(i * 3, 21)) * grain.scale-x; control-1-y: 20;
+            control-2-x: 34 * grain.scale-x; control-2-y: 28; x: 20 * grain.scale-x; y: 46; }
+        CubicTo { control-1-x: 6 * grain.scale-x; control-1-y: 65;
+            control-2-x: (31 - mod(i * 7, 12)) * grain.scale-x; control-2-y: 82;
+            x: (11 + mod(i * 5, 24)) * grain.scale-x; y: 100; }
+        stroke: root.light ? (mod(i, 3) == 0 ? #ffffff.with-alpha(0.12) : #000000.with-alpha(0.14)) : (mod(i, 2) == 0 ? #D4A373.with-alpha(0.14) : #000000.with-alpha(0.30));
+        stroke-width: mod(i, 5) == 0 ? 2px : 1px;
+    }
 }
 
 export component BoardSurface inherits Rectangle {
-    private property <color> wood: Appearance.board-color;
+    in property <bool> show-backdrop: true;
+    private property <color> base: Appearance.board-color;
     private property <int> finish: Appearance.board-texture;
-    background: Theme.surface;
-        if root.finish >= 3 : Image { width: parent.width; height: parent.height; source: Appearance.backdrop; image-fit: cover; }
-        if root.finish == 4 : Rectangle { background: #000000.with-alpha(Appearance.board-dim); }
-        Rectangle {
-            background: root.finish == 0 ? root.wood :
-                        root.finish == 1 ? @linear-gradient(95deg, root.wood.darker(0.14), root.wood.brighter(0.10) 28%, root.wood 47%, root.wood.darker(0.07) 50%, root.wood.brighter(0.13) 79%, root.wood) :
-                        root.finish == 2 ? @linear-gradient(180deg, root.wood.brighter(0.4), root.wood.darker(0.19) 27%, root.wood.brighter(0.31) 48%, root.wood 76%, root.wood.darker(0.13)) :
-                        root.finish == 3 ? @linear-gradient(147deg, #ffffff.with-alpha(Appearance.board-opacity * 0.85), root.wood.with-alpha(Appearance.board-opacity * 0.45), root.wood.with-alpha(Appearance.board-opacity)) :
-                        root.wood.with-alpha(Appearance.board-opacity);
+    clip: true;
+    background: root.finish == 3 ? transparent : root.base;
+    if root.finish == 3 && root.show-backdrop : Image {
+        width: parent.width; height: parent.height;
+        source: Appearance.glass-backdrop;
+        image-fit: cover;
+    }
+    if root.finish == 0 : Rectangle { background: root.base; }
+    if root.finish == 1 : Rectangle {
+        background: @linear-gradient(90deg, root.base.darker(0.19), root.base.brighter(0.12) 32%,
+            root.base.brighter(0.07) 60%, root.base.darker(0.10) 85%, root.base);
+        KayaGrain { base: root.base; }
+    }
+    if root.finish == 2 : Rectangle {
+        background: @linear-gradient(180deg, root.base.brighter(0.28), root.base 29%, root.base.brighter(0.15) 68%, root.base.darker(0.10));
+        Rectangle { background: @linear-gradient(135deg, #ffffff.with-alpha(0.14), #000000.with-alpha(0.14) 35%, #ffffff.with-alpha(0.14) 62%, #000000.with-alpha(0.14)); }
+        for line[i] in floor(parent.height / 2px) : Rectangle {
+            y: i * 2px; height: 1px;
+            background: mod(i, 2) == 0 ? #ffffff.with-alpha(Appearance.is-board-light ? 0.18 : 0.08) : #000000.with-alpha(0.10);
         }
-        for line[i] in 32 : Rectangle {
-            visible: root.finish == 1 || root.finish == 2;
-            x: round((root.finish == 1 ? i * parent.width / 32 : 0px) / 1px) * 1px;
-            y: round((root.finish == 2 ? i * parent.height / 32 : 0px) / 1px) * 1px;
-            width: round((root.finish == 1 ? 1px : parent.width) / 1px) * 1px;
-            height: round((root.finish == 2 ? 1px : parent.height) / 1px) * 1px;
-            background: mod(i, 3) == 0 ? #ffffff22 : #4c32161b;
-        }
-
+    }
+    if root.finish == 3 : Rectangle {
+        background: root.base.with-alpha(Appearance.board-opacity);
+    }
 }

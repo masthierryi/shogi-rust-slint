@@ -1,24 +1,31 @@
+import "../../../assets/fonts/Iosevka-Regular.ttf";
+import "../../../assets/fonts/Iosevka-Bold.ttf";
+
 import { Palette } from "std-widgets.slint";
-import { PageScroll, ChoiceBox } from "scroll.slint";
+import { BackNavigation, PageScroll, ChoiceBox } from "scroll.slint";
 import { Theme, Action, Heading, Label, Note, Card, Panel, SectionTitle, Caption, MenuRow } from "theme.slint";
 import { GameBoard, BoardCell, InHand } from "board.slint";
 import { SettingsPanel } from "settings.slint";
 import { Appearance } from "appearance.slint";
 import { Tutorial } from "tutorial.slint";
-export { Theme, Appearance }
+export { Theme, Appearance, BackNavigation }
+export struct PuzzlePattern { label: string, detail: string, available: bool }
 
 
 component HomeCard inherits Card {
     in property <string> title;
     in property <string> detail;
+
     in property <string> symbol;
-    in property <bool> featured;
+    in property <string> chevron: "›";
+    in property <int> title-weight: 600;
+    in property <bool> enabled: true;
     callback clicked;
-    min-height: round((root.featured ? 112px : 81px) / 1px) * 1px;
-    border-color: hit.has-hover || root.featured ? Theme.accent.with-alpha(0.55) : Theme.border;
-    background: hit.pressed ? Theme.border : hit.has-hover ? Theme.elevated : root.featured ? @linear-gradient(135deg, Theme.elevated, Theme.surface) : Theme.surface;
+    min-height: 81px;
+    border-color: hit.has-hover ? Theme.accent.with-alpha(0.55) : Theme.border;
+    background: hit.pressed ? Theme.border : hit.has-hover ? Theme.elevated : Theme.surface;
     accessible-role: button; accessible-label: root.title;
-    accessible-action-default => { root.clicked(); }
+    accessible-action-default => { if (root.enabled) { root.clicked(); } }
     Rectangle {
         x: 15px; y: round(((parent.height - self.height) / 2) / 1px) * 1px;
         width: 42px; height: 42px; border-radius: 12px;
@@ -27,17 +34,175 @@ component HomeCard inherits Card {
     }
     VerticalLayout {
         x: 69px; y: 0px; width: round((parent.width - 104px) / 1px) * 1px; height: parent.height;
-        alignment: center; spacing: 4px;
-        SectionTitle { text: root.title; font-size: round((root.featured ? 20px : 16px) / 1px) * 1px; }
-        Note { text: root.detail; }
+        alignment: center; spacing: 4px; horizontal-stretch: 1;
+        SectionTitle { text: root.title; font-weight: root.title-weight; horizontal-alignment: left; }
+        Note { text: root.detail; horizontal-alignment: left; }
+
     }
-    Label { x: round((parent.width - 29px) / 1px) * 1px; y: 0px; width: 14px; height: parent.height; text: "›"; font-size: 24px; color: Theme.accent; }
+    Label { x: round((parent.width - 29px) / 1px) * 1px; y: 0px; width: 14px; height: parent.height; text: root.chevron; font-size: 24px; color: Theme.accent; }
+    hit := TouchArea { enabled: root.enabled; mouse-cursor: pointer; clicked => { root.clicked(); } }
+}
+component ModeCard inherits Card {
+    in property <string> title;
+    in property <string> symbol;
+    in property <string> description: root.title;
+    in property <bool> active;
+    callback clicked;
+    horizontal-stretch: 1;
+    border-color: root.active ? Theme.accent : Theme.border;
+    background: hit.pressed ? Theme.border : hit.has-hover || root.active ? Theme.elevated : Theme.surface;
+    accessible-role: button;
+    accessible-label: root.description;
+    accessible-action-default => { root.clicked(); }
     hit := TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
 }
+
+component ModeTile inherits ModeCard {
+    min-height: 62px;
+    VerticalLayout {
+        padding: 4px; spacing: 2px; alignment: center;
+        Label { text: root.symbol; color: Theme.accent; font-size: 20px; horizontal-alignment: center; }
+        Label { text: root.title; font-weight: 700; horizontal-alignment: center; }
+    }
+}
+
+component HomeStat inherits Card {
+    in property <string> symbol;
+    in property <string> label;
+    in property <string> value;
+    min-width: 0px;
+    preferred-width: 0px;
+    horizontal-stretch: 1;
+    background: Theme.elevated;
+    HorizontalLayout {
+        padding-left: 12px; padding-right: 10px; spacing: 10px;
+        Rectangle {
+            width: 22px; vertical-stretch: 1;
+            Rectangle {
+                width: 22px; height: 22px; x: 0px; y: (parent.height - self.height) / 2;
+                if root.symbol == "🔥" : Path { viewbox-width: 24; viewbox-height: 24; fill: #FF6B35; commands: "M12 1 C16 7 22 9 21 16 C20 25 3 25 3 15 C3 10 7 8 7 5 L10 10 Z"; }
+                if root.symbol == "🔥" : Path { viewbox-width: 24; viewbox-height: 24; fill: #FFD166; commands: "M12 11 C13 15 17 15 16 19 C15 24 8 23 8 18 Z"; }
+                if root.symbol == "🎯" : Path { viewbox-width: 24; viewbox-height: 24; fill: #E63946; commands: "M12 1 A11 11 0 1 1 12 23 A11 11 0 1 1 12 1 Z"; }
+                if root.symbol == "🎯" : Path { viewbox-width: 24; viewbox-height: 24; fill: #F1FAEE; commands: "M12 5 A7 7 0 1 1 12 19 A7 7 0 1 1 12 5 Z"; }
+                if root.symbol == "🎯" : Path { viewbox-width: 24; viewbox-height: 24; fill: #E63946; commands: "M12 9 A3 3 0 1 1 12 15 A3 3 0 1 1 12 9 Z"; }
+                if root.symbol == "🏆" : Path { viewbox-width: 24; viewbox-height: 24; fill: transparent; stroke: #F4A261; stroke-width: 2px; commands: "M6 4 H2 V8 Q2 13 8 13 M18 4 H22 V8 Q22 13 16 13"; }
+                if root.symbol == "🏆" : Path { viewbox-width: 24; viewbox-height: 24; fill: #E9C46A; commands: "M6 2 H18 V9 Q18 15 13 16 V20 H18 V23 H6 V20 H11 V16 Q6 15 6 9 Z"; }
+                if root.symbol == "🏆" : Path { viewbox-width: 24; viewbox-height: 24; fill: #F4A261; commands: "M6 20 H18 V23 H6 Z M12 2 H18 V9 Q18 14 12 16 Z"; }
+            }
+        }
+        VerticalLayout {
+            alignment: center;
+            Label { text: root.value; font-size: 17px; font-weight: 700; }
+            Caption { text: root.label; }
+        }
+    }
+}
+
+component HomePlayCard inherits ModeCard {
+    in property <string> detail;
+    min-width: 0px;
+    preferred-width: 0px;
+    min-height: 112px;
+    VerticalLayout {
+        padding: 12px; spacing: 4px; alignment: start;
+        Label { text: root.symbol; font-size: 20px; color: Theme.accent; }
+        SectionTitle { text: root.title; font-weight: 700; }
+        Note { text: root.detail; }
+    }
+}
+
+component HeroBadge inherits Rectangle {
+    in property <string> label;
+    horizontal-stretch: 0;
+    border-radius: 6px;
+    background: Theme.page.with-alpha(0.65);
+    border-width: 1px; border-color: Theme.border.with-alpha(0.8);
+    HorizontalLayout {
+        padding-left: 8px; padding-right: 8px; padding-top: 4px; padding-bottom: 4px;
+        Text { text: root.label; wrap: no-wrap; font-size: 11px; color: Theme.ink; }
+    }
+}
+
+component TsumeHero inherits ModeCard {
+    title: "Tsume Shogi";
+    min-height: 136px;
+    clip: true;
+    private property <bool> compact: self.width < 380px;
+    private property <[string]> badges: ["1-Move", "3-Move", "5-Move+", "By Pattern"];
+    Image {
+        x: parent.width * 0.25; y: 0px;
+        width: parent.width - self.x; height: parent.height;
+        source: @image-url("../../../assets/tsume-background.jpeg");
+        image-fit: cover;
+    }
+    Rectangle {
+        background: @linear-gradient(90deg, Theme.surface 0%, Theme.surface 28%,
+            Theme.surface.with-alpha(0.45) 55%, Theme.surface.with-alpha(0.10) 85%);
+    }
+    VerticalLayout {
+        x: 16px; y: 0px; width: root.width * 0.68 - self.x; height: parent.height;
+        padding-right: 4px; padding-top: 10px; padding-bottom: 10px;
+        spacing: 6px; alignment: center;
+        Heading { text: root.title; horizontal-alignment: left; }
+        Note { text: "Find checkmate by length & patterns"; horizontal-alignment: left; }
+        HorizontalLayout {
+            spacing: 6px; alignment: start;
+            for i in (root.compact ? 2 : 4) : HeroBadge { label: root.badges[i]; }
+        }
+        if root.compact : HorizontalLayout {
+            spacing: 6px; alignment: start;
+            for i in 2 : HeroBadge { label: root.badges[i + 2]; }
+        }
+    }
+    Rectangle { border-width: 1px; border-color: root.border-color; border-radius: root.border-radius; }
+}
+
+component RankGauge inherits ModeCard {
+    in property <float> progress;
+    description: root.title + " rank. Open Tsume Ranking Rules";
+    Rectangle {
+        width: min(parent.width - 14px, 92px); height: self.width;
+        x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2;
+        border-width: 4px; border-color: Theme.border; border-radius: self.width / 2;
+        if root.progress > 0 : arc := Path {
+            width: parent.width; height: parent.height;
+            viewbox-width: 100; viewbox-height: 100;
+            fill: transparent; stroke: Theme.accent; stroke-width: 4px;
+            property <float> radius: 50 - 200px / self.width;
+            property <angle> sweep-angle: min(root.progress, 0.9999) * 360deg;
+            MoveTo { x: 50; y: 50 - arc.radius; }
+            ArcTo {
+                radius-x: arc.radius; radius-y: arc.radius;
+                x: 50 + arc.radius * sin(arc.sweep-angle);
+                y: 50 - arc.radius * cos(arc.sweep-angle);
+                sweep: true; large-arc: root.progress > 0.5;
+            }
+        }
+        Label { text: root.title; font-weight: 700; horizontal-alignment: center; }
+    }
+}
+
+component RushMetric inherits Card {
+    in property <string> label;
+    in property <string> value;
+    in property <color> tone: Theme.ink;
+    in property <bool> emphasis;
+    horizontal-stretch: 1;
+    background: Theme.elevated;
+    border-color: root.emphasis ? root.tone : Theme.border;
+    VerticalLayout {
+        alignment: center; padding: 3px; spacing: 2px;
+        Caption { text: root.label; horizontal-alignment: center; font-weight: 700; }
+        Heading { text: root.value; color: root.tone; font-weight: 800;
+            horizontal-alignment: center; font-size: root.emphasis ? 28px : 22px; }
+    }
+}
 export component AppWindow inherits Window {
-    title: "Shogi";
+    title: "Tsume Shogi";
+    icon: @image-url("../../../assets/logo.png");
     preferred-width: 412px;
     preferred-height: 860px;
+    default-font-family: "Iosevka";
     default-font-size: 13px;
     private property <bool> dark-theme: Theme.dark;
     changed dark-theme => { Palette.color-scheme = root.dark-theme ? ColorScheme.dark : ColorScheme.light; }
@@ -45,6 +210,8 @@ export component AppWindow inherits Window {
     min-width: 312px;
     min-height: 490px;
     background: Theme.page;
+    out property <length> backdrop-width: self.width;
+    out property <length> backdrop-height: self.height;
     in-out property <int> screen;
     in-out property <bool> drawer;
     in-out property <bool> confirm-home;
@@ -59,16 +226,29 @@ export component AppWindow inherits Window {
     in property <string> session-title;
     in property <string> puzzle-info;
     in property <string> clocks;
-    in property <string> challenge;
+    in property <bool> challenge-active;
+    in property <string> challenge-clock: "00:60";
+    in property <int> challenge-seconds: 60;
+    in property <int> challenge-score;
+    in property <int> challenge-streak;
+    in property <int> challenge-attempts;
+    in property <int> challenge-accuracy;
+    in property <int> challenge-best;
+    in property <bool> challenge-record;
+    in-out property <int> challenge-mode;
     in property <bool> challenge-finished;
-    in property <string> challenge-result;
     in property <string> today-solved;
     in property <string> daily-streak;
     in property <string> win-loss;
-    in property <[string]> puzzle-accuracy;
+    in property <[PuzzlePattern]> puzzle-patterns;
+    in property <bool> rated-puzzle;
     in property <string> best-record;
+    in property <string> current-rank;
+    in property <string> next-rank-progress;
     in property <float> rank-progress;
     in property <string> rank-progress-label;
+    in property <string> ranking-rules-text;
+    property <bool> ranking-rules-open;
     in property <bool> can-advance;
     in property <bool> can-retry;
     in property <bool> can-more;
@@ -77,6 +257,27 @@ export component AppWindow inherits Window {
     in property <[BoardCell]> tutorial-cells;
     in property <string> tutorial-name;
     callback go-home();
+    callback challenge-mode-changed(int);
+    callback exit-requested();
+    private property <[string]> challenge-modes: ["Mixed Moves", "1-Move", "3-Move", "5-Move", "7-Move", "9-Move"];
+
+    public function navigate-back() {
+        if root.challenge-finished && root.screen == 3 {
+            root.go-home(); root.screen = 6;
+        } else if root.promote-choice {
+            root.choose-promotion(-1);
+        } else if root.ranking-rules-open { root.ranking-rules-open = false;
+        } else if root.confirm-home {
+            root.confirm-home = false;
+        } else if root.drawer {
+            root.drawer = false;
+        } else if root.screen != 0 {
+            root.quick-settings = false;
+            root.go-home();
+        } else {
+            root.exit-requested();
+        }
+    }
     callback browse(int, int);
     callback start-puzzle(int, int);
     callback start-game(int, int, int, int, int);
@@ -85,70 +286,160 @@ export component AppWindow inherits Window {
     callback choose-promotion(int);
     callback game-action(int);
     callback preview(int, bool, int);
-    private property <int> puzzle-tab;
-    private property <int> puzzle-filter;
+    private property <int> puzzle-tab: 1;
     private property <int> setup-kind;
     private property <int> setup-level: 3;
     private property <int> setup-minutes: 2;
     private property <bool> quick-settings;
-    private property <[string]> puzzle-tabs: ["By Moves", "By Rank", "By Pattern", "Street Puzzles", "Endgame"];
-    private property <[string]> filters: root.puzzle-tab == 0 ? ["1 move", "3 moves", "5 moves", "7 moves", "9 moves"] :
-        root.puzzle-tab == 1 ? ["9-Kyu", "8-Kyu", "7-Kyu", "6-Kyu", "5-Kyu", "4-Kyu", "3-Kyu", "2-Kyu", "1-Kyu", "1-Dan", "2-Dan", "3-Dan", "4-Dan", "5-Dan", "6-Dan", "7-Dan", "8-Dan", "9-Dan"] :
-        ["Head Gold","Side Gold","Rear Gold","Shoulder Gold","Waist Gold","One-Square Dragon","Rear Dragon","One-Square Horse","Side Silver","Head Silver","Split Silver","Hanging Knight","Forking Knight","Bottom Knight","Pawn Mate","Promoted Pawn Mate","Bishop Drop","Rook Drop","Lance Drop","Discovered Check","Double Check","Decoy Sacrifice","Pin Mate","Edge Mate","Promoted Minor Mate","Uncategorized"];
-    private property <[string]> titles: ["Shogi", "Mate Puzzles", "Game Setup", "", "Guide", "Settings", "1-Min Challenge"];
+    private property <[string]> puzzle-tabs: ["", "1-Move", "3-Move", "5-Move", "7-Move", "9-Move", "Daido", "Endgame"];
+    private property <[string]> titles: ["Tsume Shogi", "Tsume Shogi", "Game Setup", "", "Guide", "Settings", "1-Min Challenge"];
     private property <length> body-width: round((min(root.width - 2 * Theme.pad-md, 590px)) / 1px) * 1px;
 
+    function select-tab(index: int) {
+        root.puzzle-tab = index;
+        root.browse(index, 0);
+    }
+
+    changed screen => { Appearance.adjusting-slider = false; back-keys.focus(); }
+    changed drawer => { if root.drawer { back-keys.focus(); } }
+    changed confirm-home => { if root.confirm-home { back-keys.focus(); } }
+    changed promote-choice => { if root.promote-choice { back-keys.focus(); } }
+    changed challenge-finished => { if root.challenge-finished { back-keys.focus(); } }
+    forward-focus: back-keys;
+    back-keys := FocusScope {
+    width: root.width; height: root.height;
+    init => { self.focus(); }
+    key-pressed(event) => {
+        if event.text == Key.Escape {
+            BackNavigation.handled = true;
+            root.navigate-back();
+            return accept;
+        }
+        return reject;
+    }
+
+    if root.screen == 3 && Appearance.board-texture == 3 : Image {
+        x: 0px; y: 0px; width: root.width; height: root.height;
+        source: Appearance.glass-backdrop;
+        image-fit: cover;
+    }
+
     Rectangle {
-        y: 0px; height: 52px; background: Theme.surface;
+        y: 0px; height: root.screen == 0 ? 60px : 52px; background: Theme.surface;
         Rectangle { y: round((parent.height - 1px) / 1px) * 1px; height: 1px; background: Theme.border; }
         if root.screen == 3 : Action {
-            x: Theme.pad-sm; y: 4px; width: 44px; height: 44px; text: "☰"; text-size: 20px;
+            x: Theme.pad-sm; y: round((parent.height - self.height) / 2px) * 1px; width: 44px; height: 44px;
             accessible-label: "Game menu"; clicked => { root.drawer = true; }
+            for line in 3 : Rectangle {
+                x: round((parent.width - self.width) / 2px) * 1px;
+                y: round((parent.height - 14px) / 2px) * 1px + line * 6px;
+                width: 18px; height: 2px; border-radius: 1px; background: Theme.ink;
+            }
         }
         if root.screen == 5 && root.quick-settings : Action {
             x: Theme.pad-sm; y: 4px; width: 60px; height: 44px; text: "Done";
             clicked => { root.quick-settings = false; root.screen = 3; }
         }
-        Heading {
+        if root.screen == 0 : HorizontalLayout {
+            x: Theme.pad-md; width: parent.width - 2 * Theme.pad-md - 44px;
+            height: parent.height; spacing: 8px;
+            Rectangle {
+                width: 36px; horizontal-stretch: 0;
+                Image {
+                    y: (parent.height - self.height) / 2; width: 36px; height: 36px;
+                    source: @image-url("../../../assets/logo.png"); image-fit: contain;
+                }
+            }
+            VerticalLayout {
+                alignment: center; horizontal-stretch: 1;
+                Heading { text: "TSUME SHOGI"; font-size: 19px; }
+                Caption { text: "詰将棋 • Train Checkmate"; wrap: no-wrap; }
+            }
+        }
+        if root.screen == 0 : Rectangle {
+            x: parent.width - Theme.pad-md - self.width; y: (parent.height - self.height) / 2;
+            width: 36px; height: 36px; horizontal-stretch: 0; border-width: 0px;
+            background: transparent;
+            accessible-role: button; accessible-label: "Settings";
+            accessible-action-default => { root.screen = 5; }
+            Path {
+                x: 7px; y: 7px; width: 22px; height: 22px;
+                viewbox-width: 24; viewbox-height: 24;
+                fill: transparent;
+                stroke: settings-hit.has-hover || settings-hit.pressed ? Theme.ink : Theme.muted;
+                stroke-width: 2px;
+                commands: "M9 2 H15 L16 5 L19 6 L22 9 V15 L19 16 L18 19 L15 22 H9 L8 19 L5 18 L2 15 V9 L5 8 L6 5 Z M12 8 A4 4 0 1 1 12 16 A4 4 0 1 1 12 8";
+            }
+            settings-hit := TouchArea { mouse-cursor: pointer; clicked => { root.screen = 5; } }
+        }
+        if root.screen != 0 : Heading {
             x: 70px; width: round((parent.width - 140px) / 1px) * 1px; height: parent.height;
             horizontal-alignment: center;
             text: root.screen == 3 ? root.session-title : root.titles[root.screen];
         }
         if root.screen != 0 : Action {
-            x: round((parent.width - 52px) / 1px) * 1px; y: 4px; width: 44px; height: 44px; text: "⌂"; text-size: 24px;
+            x: round((parent.width - 52px) / 1px) * 1px; y: round((parent.height - self.height) / 2px) * 1px; width: 44px; height: 44px; text: "⌂"; text-size: 24px;
             accessible-label: "Home";
             clicked => { if (root.screen == 3 || root.quick-settings) { root.confirm-home = true; } else { root.go-home(); } }
         }
     }
 
     if root.screen == 0 : PageScroll {
-        x: round(((parent.width - root.body-width) / 2) / 1px) * 1px; y: 68px; width: root.body-width; height: round((parent.height - 80px) / 1px) * 1px;
+        x: round(((parent.width - root.body-width) / 2) / 1px) * 1px; y: 72px; width: root.body-width; height: round((parent.height - 84px) / 1px) * 1px;
         viewport-height: page-0.height;
         page-0 := VerticalLayout { x: 0px; y: 0px; width: root.body-width; height: self.preferred-height;
             padding-top: 4px; padding-bottom: 12px; spacing: 10px; alignment: start;
             Panel {
-                SectionTitle { text: root.rank-progress-label; }
+                HorizontalLayout {
+                    spacing: 8px;
+                    Heading { text: root.current-rank; font-size: 26px; wrap: no-wrap; horizontal-stretch: 0; }
+                    Rectangle { horizontal-stretch: 1; }
+                    Note {
+                        text: root.next-rank-progress; wrap: no-wrap;
+                        horizontal-alignment: right; horizontal-stretch: 0;
+                        font-size: 11px;
+                    }
+                }
                 Rectangle {
-                    height: 6px; border-radius: 3px; background: Theme.elevated;
-                    Rectangle { x: 0px; width: round((parent.width * root.rank-progress) / 1px) * 1px; border-radius: 3px; background: Theme.accent; }
+                    height: 8px; border-radius: 4px; background: Theme.elevated;
+                    Rectangle { x: 0px; width: round((parent.width * root.rank-progress) / 1px) * 1px; border-radius: 4px; background: Theme.accent; }
                 }
                 HorizontalLayout {
-                    spacing: 10px;
-                    Caption { text: root.today-solved; horizontal-stretch: 1; }
-                    Caption { text: root.daily-streak; horizontal-stretch: 1; }
+                    spacing: 6px; height: 60px;
+                    HomeStat { symbol: "🔥"; label: "Day Streak"; value: root.daily-streak; }
+                    HomeStat { symbol: "🎯"; label: "Solved Today"; value: root.today-solved; }
+                    HomeStat { symbol: "🏆"; label: "Today W-L"; value: root.win-loss; }
                 }
-                Caption { text: root.win-loss; }
+                Action { text: "▶ CONTINUE TRAINING"; primary: true; clicked => { root.start-puzzle(0, 0); } }
             }
-            SectionTitle { text: "Train"; }
-            HomeCard { title: "Mate Puzzles"; symbol: "◎"; featured: true; detail: "Find checkmate by length, rank, or pattern."; clicked => { root.screen = 1; root.browse(root.puzzle-tab, root.puzzle-filter); } }
-            HomeCard { title: "1-Minute Challenge"; symbol: "◷"; detail: root.best-record; clicked => { root.screen = 6; } }
-            SectionTitle { text: "Play"; }
-            HomeCard { title: "Play vs AI"; symbol: "◇"; detail: "Choose a side, level, and clock."; clicked => { root.setup-kind = 0; root.screen = 2; } }
-            HomeCard { title: "2 Players (Local)"; symbol: "⇄"; detail: "Share the board with a second player."; clicked => { root.setup-kind = 1; root.screen = 2; } }
-            SectionTitle { text: "Explore"; }
-            HomeCard { title: "Tutorial / Guide"; symbol: "?"; detail: "Try each piece and learn the rules."; clicked => { root.preview(0, false, 40); root.screen = 4; } }
-            HomeCard { title: "Settings"; symbol: "⚙"; detail: "Customize the board, pieces, and theme."; clicked => { root.screen = 5; } }
-            if root.status == "Offline puzzle storage is unavailable." : Note { text: root.status; }
+            Caption { text: "TSUME TRAINING"; font-weight: 700; }
+            TsumeHero {
+                clicked => { root.select-tab(root.puzzle-tab); root.screen = 1; }
+            }
+            HomeCard {
+                title: "1-Minute Challenge"; symbol: "◷"; detail: "Best Score: " + root.challenge-best + " • 60s Blitz";
+                chevron: ">"; title-weight: 700;
+                clicked => { root.screen = 6; }
+            }
+            Caption { text: "PLAY & PRACTICE"; font-weight: 700; }
+            HorizontalLayout {
+                spacing: 8px;
+                HomePlayCard {
+                    title: "Play vs AI"; symbol: "◇"; detail: "Choose difficulty, and clock";
+                    clicked => { root.setup-kind = 0; root.screen = 2; }
+                }
+                HomePlayCard {
+                    title: "2 Players (Local)"; symbol: "⇄"; detail: "Pass and play on one device";
+                    clicked => { root.setup-kind = 1; root.screen = 2; }
+                }
+            }
+            Caption { text: "EXPLORE"; font-weight: 700; }
+            HomeCard {
+                title: "Tutorial & Guide"; symbol: "?"; detail: "Learn rules, piece movements, and tsume tactics";
+                chevron: ">"; title-weight: 700;
+                clicked => { root.preview(0, false, 40); root.screen = 4; }
+            }
+            if root.status != "" : Note { text: root.status; }
         }
     }
 
@@ -158,56 +449,49 @@ export component AppWindow inherits Window {
         page-1 := VerticalLayout { x: 0px; y: 0px; width: root.body-width; height: self.preferred-height;
             spacing: 12px; alignment: start;
             Panel {
-                SectionTitle { text: "Choose a puzzle"; }
                 HorizontalLayout {
-                    spacing: 5px;
-                    for tab[i] in ["By Moves", "By Rank", "By Pattern"] : Action {
-                        text: tab; active: root.puzzle-tab == i; horizontal-stretch: 1;
-                        clicked => { root.select-tab(i); }
+                    spacing: 4px;
+                    for tab[i] in ["1-Move", "3-Move", "5-Move", "7-Move", "9-Move"] : Action {
+                        text: tab; text-size: 11px; active: root.puzzle-tab == i + 1; horizontal-stretch: 1;
+                        clicked => { root.select-tab(i + 1); }
                     }
                 }
-                HorizontalLayout {
-                    spacing: 5px;
-                    for tab[i] in ["Street Puzzles", "Endgame"] : Action {
-                        text: tab; active: root.puzzle-tab == i + 3; horizontal-stretch: 1;
-                        clicked => { root.select-tab(i + 3); }
+                Rectangle {
+                    height: (self.width - 12px) / 3;
+                    ModeTile {
+                        x: 0px; y: 0px; width: parent.height; height: parent.height;
+                        title: "Daido"; symbol: "◇"; active: root.puzzle-tab == 6;
+                        clicked => { root.select-tab(6); }
+                    }
+                    ModeTile {
+                        x: parent.height + 6px; y: 0px; width: parent.height; height: parent.height;
+                        title: "Endgame"; symbol: "⚑"; active: root.puzzle-tab == 7;
+                        clicked => { root.select-tab(7); }
+                    }
+                    RankGauge {
+                        x: 2 * (parent.height + 6px); y: 0px; width: parent.height; height: parent.height;
+                        title: root.current-rank; progress: root.rank-progress;
+                        clicked => { root.ranking-rules-open = true; back-keys.focus(); }
                     }
                 }
             }
             Panel {
                 SectionTitle { text: root.puzzle-tabs[root.puzzle-tab]; }
-                if root.puzzle-tab == 0 : HorizontalLayout {
-                    spacing: 5px;
-                    for length[i] in ["1", "3", "5", "7", "9"] : Action {
-                        text: length; active: root.puzzle-filter == i; horizontal-stretch: 1;
-                        clicked => { root.puzzle-filter = i; root.browse(0, i); }
-                    }
+                if root.puzzle-tab == 6 : Note { text: "Solve tactical excerpts from historic street puzzles."; }
+                if root.puzzle-tab == 7 : Note { text: "Convert a winning position against the AI."; }
+                Action {
+                    text: root.puzzle-tab <= 5 ? "Play Random " + root.puzzle-tabs[root.puzzle-tab] + " Puzzle" : "Start Puzzle";
+                    primary: true;
+                    clicked => { root.start-puzzle(root.puzzle-tab, 0); }
                 }
-                if root.puzzle-tab == 0 : Note { text: "Select the number of moves to mate."; }
-                if root.puzzle-tab == 1 || root.puzzle-tab == 2 : ChoiceBox {
-                    min-height: 44px; model: root.filters; current-index: root.puzzle-filter;
-                    selected => { root.puzzle-filter = self.current-index; root.browse(root.puzzle-tab, root.puzzle-filter); }
-                }
-                if root.puzzle-tab == 1 : Caption { text: root.rank-progress-label; }
-                if root.puzzle-tab == 1 : Rectangle {
-                    height: 8px; border-radius: 4px; background: Theme.elevated;
-                    Rectangle { x: 0px; width: round((parent.width * root.rank-progress) / 1px) * 1px; border-radius: 4px; background: Theme.accent; }
-                }
-                if root.puzzle-tab == 3 : Note { text: "Solve tactical excerpts from a historical street puzzle."; }
-                if root.puzzle-tab == 4 : Note { text: "Convert a winning position against the AI."; }
-                if root.puzzle-tab < 3 : VerticalLayout {
-                    spacing: 4px;
-                    Caption { text: "Moves · Solved · Accuracy"; }
-                    for row in root.puzzle-accuracy : Note { text: row; }
-                }
-                Action { text: "Start puzzle"; primary: true; clicked => { root.start-puzzle(root.puzzle-tab, root.puzzle-filter); } }
                 if root.status != "" : Note { text: root.status; }
             }
+            if root.puzzle-tab <= 5 && root.puzzle-patterns.length > 0 : SectionTitle { text: "By Pattern"; }
+            for pattern[i] in root.puzzle-patterns : HomeCard {
+                title: pattern.label; symbol: "◎"; detail: pattern.detail; enabled: pattern.available;
+                clicked => { root.start-puzzle(root.puzzle-tab, i + 1); }
+            }
         }
-    }
-
-    function select-tab(index: int) {
-        root.puzzle-tab = index; root.puzzle-filter = 0; root.browse(index, 0);
     }
 
     if root.screen == 2 : PageScroll {
@@ -237,13 +521,33 @@ export component AppWindow inherits Window {
             Label { x: 12px; width: round((parent.width - 24px) / 1px) * 1px; height: parent.height; text: root.status; horizontal-alignment: center; font-weight: 600; color: Theme.accent; }
             turn := Label { visible: false; width: round((parent.width - 24px) / 1px) * 1px; text: root.status; }
         }
-        if root.challenge != "" : Label { text: root.challenge; font-size: 14px; }
+        if root.challenge-active : HorizontalLayout {
+            height: 70px; spacing: 7px;
+            RushMetric { label: "TIME LEFT"; value: root.challenge-clock; emphasis: true;
+                tone: root.challenge-seconds < 10 ? Theme.danger : Theme.accent; }
+            RushMetric { label: "SCORE"; value: root.challenge-score; }
+            RushMetric { label: "STREAK"; value: root.challenge-streak; tone: Theme.success; }
+        }
         if root.puzzle-info != "" : Note { text: root.puzzle-info; }
-        GameBoard {
+        if root.rated-puzzle : HorizontalLayout {
+            spacing: 8px;
+            Caption { text: root.rank-progress-label; }
+            Rectangle {
+                height: 5px; border-radius: 3px; background: Theme.elevated; horizontal-stretch: 1;
+                Rectangle { x: 0px; width: round(parent.width * root.rank-progress / 1px) * 1px; border-radius: 3px; background: Theme.accent; }
+            }
+        }
+        Rectangle {
             vertical-stretch: 1;
-            cells: root.cells; top-hand: root.top-hand; bottom-hand: root.bottom-hand; flipped: root.flipped; last-from: root.last-from; last-to: root.last-to;
-            square-pressed(square) => { root.play-square(square); }
-            hand-pressed(top, kind) => { root.select-hand(top, kind); }
+            GameBoard {
+                show-local-backdrop: false;
+                width: min(root.width, parent.width + 2 * Theme.pad-md);
+                x: (parent.width - self.width) / 2;
+                height: parent.height;
+                cells: root.cells; top-hand: root.top-hand; bottom-hand: root.bottom-hand; flipped: root.flipped; last-from: root.last-from; last-to: root.last-to;
+                square-pressed(square) => { root.play-square(square); }
+                hand-pressed(top, kind) => { root.select-hand(top, kind); }
+            }
         }
         Card {
             height: round((root.clocks == "" ? 64px : 94px) / 1px) * 1px;
@@ -252,7 +556,7 @@ export component AppWindow inherits Window {
                 if root.clocks != "" : Label { height: 24px; text: root.clocks; horizontal-alignment: center; }
                 if root.can-advance : HorizontalLayout { spacing: 8px;
                     if root.can-retry : Action { text: "Retry"; clicked => { root.game-action(6); } }
-                    Action { text: "Next"; primary: true; clicked => { root.game-action(5); } }
+                    Action { text: "Next Puzzle"; primary: true; clicked => { root.game-action(5); } }
                     if root.can-more : Action { text: "More of This Pattern"; clicked => { root.game-action(7); } }
                 }
                 if !root.can-advance : HorizontalLayout {
@@ -279,8 +583,11 @@ export component AppWindow inherits Window {
             Panel {
                 SectionTitle { text: "Solve as many as you can"; }
                 Note { text: "You have 60 seconds. Each solve earns one point and advances to the next puzzle. A mistake or hint breaks your streak. Retry and Next keep the clock running."; }
-                Caption { text: root.best-record; }
-                Action { text: "Play"; primary: true; clicked => { root.start-puzzle(5, 0); } }
+                Caption { text: "Move count"; }
+                ChoiceBox { model: root.challenge-modes; current-index <=> root.challenge-mode;
+                    selected => { root.challenge-mode-changed(self.current-index); } }
+                RushMetric { height: 74px; label: "BEST SCORE"; value: root.challenge-best; tone: Theme.accent; }
+                Action { text: "Play"; primary: true; clicked => { root.start-puzzle(8, root.challenge-mode); } }
                 if root.status != "" : Note { text: root.status; }
             }
         }
@@ -289,23 +596,40 @@ export component AppWindow inherits Window {
         background: #0000008c;
         TouchArea { }
         Card {
-            width: round((min(parent.width - 28px, 360px)) / 1px) * 1px;
-            x: round(((parent.width - self.width) / 2) / 1px) * 1px; y: round(((parent.height - self.height) / 2) / 1px) * 1px;
+            width: round(min(parent.width - 28px, 360px) / 1px) * 1px;
+            x: round((parent.width - self.width) / 2px) * 1px;
+            y: round((parent.height - self.height) / 2px) * 1px;
             height: result-menu.preferred-height;
+            border-width: 2px; border-color: Theme.accent;
             result-menu := VerticalLayout {
-            padding: 14px; spacing: 8px;
-            Heading { text: "Time's Up!"; }
-            Note { text: root.challenge-result; }
-            HorizontalLayout {
-                spacing: 8px;
-                Action { text: "Try Again"; primary: true; clicked => { root.start-puzzle(5, 0); } }
-                Action { text: "Exit"; clicked => { root.go-home(); } }
-            }
+                padding: 16px; spacing: 10px;
+                Heading { text: "Time's Up!"; font-size: 27px; horizontal-alignment: center; }
+                Caption { text: root.challenge-modes[root.challenge-mode]; horizontal-alignment: center; }
+                if root.challenge-record : Rectangle {
+                    height: 30px; border-radius: 8px; background: Theme.accent;
+                    Label { text: "NEW RECORD!"; color: Theme.on-accent; font-weight: 800; horizontal-alignment: center; }
+                }
+                HorizontalLayout {
+                    height: 76px; spacing: 8px;
+                    RushMetric { label: "FINAL SCORE"; value: root.challenge-score; emphasis: true; tone: Theme.accent; }
+                    RushMetric { label: "BEST SCORE"; value: root.challenge-best; }
+                }
+                HorizontalLayout {
+                    height: 69px; spacing: 8px;
+                    RushMetric { label: "ACCURACY"; value: root.challenge-accuracy + "%"; }
+                    RushMetric { label: "SOLVED / ATTEMPTED"; value: root.challenge-score + " / " + root.challenge-attempts; }
+                }
+                Caption { text: "Best streak: " + root.challenge-streak; horizontal-alignment: center; }
+                HorizontalLayout {
+                    spacing: 8px;
+                    Action { text: "Try Again"; primary: true; clicked => { root.start-puzzle(8, root.challenge-mode); } }
+                    Action { text: "Home"; clicked => { root.go-home(); } }
+                }
             }
         }
     }
     clipboard := TextInput { x: -10px; width: 1px; height: 1px; text: root.sfen; read-only: true; }
-    if !root.challenge-finished && (root.drawer || root.confirm-home || root.promote-choice) : Rectangle {
+    if !root.challenge-finished && (root.ranking-rules-open || root.drawer || root.confirm-home || root.promote-choice) : Rectangle {
         background: #0000008c;
         TouchArea { }
         card := Rectangle {
@@ -314,7 +638,10 @@ export component AppWindow inherits Window {
             background: Theme.surface; border-radius: Theme.radius-lg; border-width: 1px; border-color: Theme.border;
             menu := VerticalLayout {
                 padding: 16px; spacing: 8px;
-                Heading { text: root.promote-choice ? "Promote this piece?" : root.confirm-home ? "Return home?" : "Game menu"; font-size: 18px; }
+                if root.ranking-rules-open : Heading { text: "Tsume Ranking Rules"; font-size: 18px; }
+                if root.ranking-rules-open : Note { text: root.ranking-rules-text; horizontal-alignment: left; }
+                if root.ranking-rules-open : Action { text: "Close"; clicked => { root.ranking-rules-open = false; } }
+                if !root.ranking-rules-open : Heading { text: root.promote-choice ? "Promote this piece?" : root.confirm-home ? "Return home?" : "Game menu"; font-size: 18px; }
                 if root.promote-choice : HorizontalLayout { spacing: 6px;
                     Action { text: "Promote"; primary: true; clicked => { root.choose-promotion(1); } }
                     Action { text: "Keep"; clicked => { root.choose-promotion(0); } }
@@ -338,5 +665,6 @@ export component AppWindow inherits Window {
                 }
             }
         }
+    }
     }
 }
