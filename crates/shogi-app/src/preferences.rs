@@ -42,6 +42,10 @@ pub(crate) struct Settings {
     #[serde(skip_serializing_if = "Option::is_none")]
     backdrop_path: Option<String>,
     move_sound: bool,
+    sound_preset: i32,
+    sound_volume: f32,
+    column_coordinates: i32,
+    row_coordinates: i32,
 }
 
 impl Default for Settings {
@@ -70,6 +74,10 @@ impl Default for Settings {
             backdrop: false,
             backdrop_path: None,
             move_sound: true,
+            sound_preset: 0,
+            sound_volume: 1.0,
+            column_coordinates: 1,
+            row_coordinates: 1,
         }
     }
 }
@@ -102,6 +110,10 @@ impl Settings {
             backdrop: appearance.get_backdrop().size().width != 0,
             backdrop_path: None,
             move_sound: appearance.get_move_sound(),
+            sound_preset: appearance.get_sound_preset(),
+            sound_volume: appearance.get_sound_volume(),
+            column_coordinates: appearance.get_column_coordinates(),
+            row_coordinates: appearance.get_row_coordinates(),
         }
     }
 
@@ -122,6 +134,10 @@ impl Settings {
         };
         appearance.set_style(style);
         appearance.set_move_sound(self.move_sound);
+        appearance.set_sound_preset(self.sound_preset.clamp(0, 3));
+        appearance.set_sound_volume(self.sound_volume.clamp(0.0, 1.0));
+        appearance.set_column_coordinates(self.column_coordinates.clamp(0, 3));
+        appearance.set_row_coordinates(self.row_coordinates.clamp(0, 3));
         appearance.set_piece_shape(match self.piece_shape.as_str() {
             "Squircle" => 1, "Circle" => 2, "Mahjong" => 3, "None" => 4, _ => 0,
         });
@@ -281,17 +297,11 @@ impl Preferences {
             Selection::Failed => appearance.set_image_status(
                 "The image could not be selected. Choose a readable PNG or JPEG.".into(),
             ),
+            #[cfg(target_os = "android")]
+            Selection::File(path) => self.import_android_image(ui, path),
+            #[cfg(not(target_os = "android"))]
             Selection::File(path) => {
-                #[cfg(target_os = "android")]
-                if !self.directory.as_ref().is_some_and(|dir| {
-                    path.canonicalize().ok().is_some_and(|selected| {
-                        dir.join(ANDROID_BACKDROP).canonicalize().is_ok_and(|expected| expected == selected)
-                    })
-                }) {
-                    appearance.set_image_status("The backdrop is outside the app data folder.".into());
-                    return;
-                }
-                let (_bytes, image) = match read_image(&path) {
+                let (bytes, image) = match read_image(&path) {
                     Ok(value) => value,
                     Err(error) => {
                         eprintln!("Could not load backdrop: {error}");
@@ -301,12 +311,10 @@ impl Preferences {
                         return;
                     }
                 };
-                #[cfg(not(target_os = "android"))]
                 let stored = self
                     .directory
                     .as_ref()
-                    .is_some_and(|dir| replace_file(dir, LEGACY_BACKDROP, &_bytes).is_ok());
-                #[cfg(not(target_os = "android"))]
+                    .is_some_and(|dir| replace_file(dir, LEGACY_BACKDROP, &bytes).is_ok());
                 if !stored {
                     appearance.set_image_status("The backdrop could not be saved.".into());
                     return;
@@ -317,20 +325,54 @@ impl Preferences {
                     appearance.set_board_texture(3);
                 }
                 appearance.set_image_status("Backdrop loaded.".into());
-                #[cfg(target_os = "android")]
-                if self.saved.backdrop_path.as_deref() != Some(ANDROID_BACKDROP) {
-                    let mut current = Settings::capture(ui);
-                    current.backdrop_path = Some(ANDROID_BACKDROP.into());
-                    if let Err(error) = self.write_settings(&current) {
-                        eprintln!("Could not save backdrop path: {error}");
-                        appearance.set_image_status("The backdrop path could not be saved.".into());
-                        return;
-                    }
-                    self.saved = current;
-                }
                 self.save_with_feedback(ui);
             }
         }
+    }
+
+    #[cfg(target_os = "android")]
+    fn import_android_image(&self, ui: &AppWindow, path: PathBuf) {
+        let expected = self.directory.as_ref().map(|dir| dir.join(ANDROID_BACKDROP));
+        let weak = ui.as_weak();
+        let worker = std::thread::Builder::new().name("backdrop-decode".into()).spawn(move || {
+            let pixels = (|| {
+                let expected = expected?.canonicalize().ok()?;
+                if path.canonicalize().ok()? != expected { return None; }
+                let bytes = read_image_bytes(&expected).ok()?;
+                decode_pixels(&bytes, 1280).ok()
+            })();
+            let _ = weak.upgrade_in_event_loop(move |ui| {
+                let image = pixels.map(Image::from_rgba8).unwrap_or_default();
+                ui.global::<Appearance>().invoke_backdrop_decoded(image);
+            });
+        });
+        if worker.is_err() {
+            let _ = ui.as_weak().upgrade_in_event_loop(|ui| {
+                ui.global::<Appearance>().invoke_backdrop_decoded(Image::default());
+            });
+        }
+    }
+
+    #[cfg(target_os = "android")]
+    pub fn finish_android_import(&mut self, ui: &AppWindow, image: Image) {
+        let appearance = ui.global::<Appearance>();
+        if image.size().width == 0 {
+            appearance.set_image_status("The selected image could not be loaded.".into());
+            return;
+        }
+        let mut current = Settings::capture(ui);
+        current.backdrop = true;
+        current.backdrop_path = Some(ANDROID_BACKDROP.into());
+        current.board_texture = 3;
+        if self.write_settings(&current).is_err() {
+            appearance.set_image_status("The backdrop settings could not be saved.".into());
+            return;
+        }
+        self.saved = current;
+        appearance.set_backdrop(image);
+        appearance.set_backdrop_version(appearance.get_backdrop_version().wrapping_add(1));
+        appearance.set_board_texture(3);
+        appearance.set_image_status("Backdrop loaded.".into());
     }
 
     pub fn save_with_feedback(&mut self, ui: &AppWindow) {
@@ -381,6 +423,10 @@ fn read_image(path: &Path) -> Result<(Vec<u8>, Image), Box<dyn std::error::Error
 }
 
 fn decode_image(bytes: &[u8]) -> Result<Image, Box<dyn std::error::Error>> {
+    Ok(Image::from_rgba8(decode_pixels(bytes, 4096)?))
+}
+
+fn decode_pixels(bytes: &[u8], max_edge: u32) -> Result<SharedPixelBuffer<slint::Rgba8Pixel>, Box<dyn std::error::Error>> {
     let mut reader = image::io::Reader::new(Cursor::new(bytes)).with_guessed_format()?;
     if !matches!(
         reader.format(),
@@ -389,11 +435,11 @@ fn decode_image(bytes: &[u8]) -> Result<Image, Box<dyn std::error::Error>> {
         return Err(io::Error::other("Unsupported image format").into());
     }
     let mut limits = image::io::Limits::default();
-    limits.max_image_width = Some(4096);
-    limits.max_image_height = Some(4096);
+    limits.max_image_width = Some(max_edge);
+    limits.max_image_height = Some(max_edge);
     reader.limits(limits);
     let decoded = reader.decode()?;
-    if decoded.width() > 4096 || decoded.height() > 4096 {
+    if decoded.width() > max_edge || decoded.height() > max_edge {
         return Err(io::Error::other("Image exceeds dimension limit").into());
     }
     #[cfg(target_os = "android")]
@@ -404,5 +450,5 @@ fn decode_image(bytes: &[u8]) -> Result<Image, Box<dyn std::error::Error>> {
     };
     let rgba = decoded.into_rgba8();
     let buffer = SharedPixelBuffer::clone_from_slice(rgba.as_raw(), rgba.width(), rgba.height());
-    Ok(Image::from_rgba8(buffer))
+    Ok(buffer)
 }

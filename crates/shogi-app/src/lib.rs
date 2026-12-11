@@ -75,11 +75,16 @@ fn launch(
     let state = Rc::new(RefCell::new(Session::new(store)));
     if let Some(sound) = sound {
         let weak = ui.as_weak();
-        state.borrow_mut().set_move_sound(move || {
-            if weak.upgrade().is_some_and(|ui| ui.global::<Appearance>().get_move_sound()) {
-                let _ = sound.try_send(());
+        let play = move || {
+            if let Some(ui) = weak.upgrade() {
+                let audio = ui.global::<Appearance>();
+                if audio.get_move_sound() && audio.get_sound_volume() > 0.0 {
+                    let _ = sound.try_send((audio.get_sound_preset(), audio.get_sound_volume()));
+                }
             }
-        });
+        };
+        ui.global::<Appearance>().on_preview_sound(play.clone());
+        state.borrow_mut().set_move_sound(play);
     }
     state.borrow_mut().home(&ui);
     if state.borrow().store.is_none() {
@@ -99,9 +104,7 @@ fn launch(
         }};
     }
     event!(on_go_home, |state, ui| {
-        if ui.get_screen() == 3 {
-            state.save_active();
-        }
+        state.save_active();
         state.home(&ui);
     });
     event!(on_resume_session, |state, ui| {
@@ -119,12 +122,13 @@ fn launch(
     #[cfg(target_os = "android")]
     {
         let app = app.clone();
+        ANDROID_WINDOW.with(|slot| slot.replace(Some(ui.as_weak())));
         ui.window().on_close_requested(|| {
             queue_android_back();
             slint::CloseRequestResponse::KeepWindowShown
         });
         ui.on_exit_requested(move || {
-            if let Err(error) = minimize_android(&app) {
+            if let Err(error) = picker::call_activity(&app, "minimizeFromRust") {
                 eprintln!("Could not minimize the Android activity: {error}");
             }
         });
@@ -164,26 +168,27 @@ fn launch(
         state.save_active();
     });
 
-    let weak = ui.as_weak();
-    ui.on_preview(move |kind, promote, square| {
-        if let Some(ui) = weak.upgrade() {
-            let (p, name) = board_view::demo(kind.max(0) as usize, promote);
-            let revealed = square == 40;
-            let moves = if revealed {
-                p.legal_moves()
-                    .into_iter()
-                    .filter(|m| m.from == Some(40))
-                    .collect()
-            } else {
-                vec![]
-            };
-            ui.set_tutorial_cells(board_view::cells(&p, false, revealed.then_some(40), &moves));
-            ui.set_tutorial_name(name.into());
-        }
-    });
+    use shogi_core_engine::{Color as Side, PieceKind::*};
+    ui.set_tutorial_faces(board_view::model(
+        [Pawn, Lance, Knight, Silver, Gold, Bishop, Rook, King, PromPawn, PromLance,
+            PromKnight, PromSilver, Horse, Dragon]
+            .into_iter().map(|kind| board_view::face(kind, Side::Sente, false)).collect()
+    ));
 
     let (selected, selections) = mpsc::channel();
     let picking = Rc::new(Cell::new(false));
+    #[cfg(target_os = "android")]
+    {
+        let weak = ui.as_weak();
+        let picking = picking.clone();
+        let preferences = preferences.clone();
+        ui.global::<Appearance>().on_backdrop_decoded(move |image| {
+            picking.set(false);
+            if let Some(ui) = weak.upgrade() {
+                preferences.borrow_mut().finish_android_import(&ui, image);
+            }
+        });
+    }
     let backups = backup::BackupFlow::connect(
         &ui, state.clone(), preferences.clone(), picking.clone(),
         #[cfg(target_os = "android")]
@@ -242,21 +247,6 @@ fn launch(
     timer.start(TimerMode::Repeated, Duration::from_millis(90), move || {
         if ticks.try_recv().is_ok() {
             if let Some(ui) = weak.upgrade() {
-                #[cfg(target_os = "android")]
-                if ANDROID_BACK.swap(false, std::sync::atomic::Ordering::AcqRel) {
-                    use slint::platform::{Key, WindowEvent};
-                    let back = ui.global::<BackNavigation>();
-                    back.set_handled(false);
-                    ui.window().dispatch_event(WindowEvent::KeyPressed {
-                        text: Key::Escape.into(),
-                    });
-                    ui.window().dispatch_event(WindowEvent::KeyReleased {
-                        text: Key::Escape.into(),
-                    });
-                    if !back.get_handled() {
-                        ui.invoke_navigate_back();
-                    }
-                }
                 blur.borrow_mut().update(
                     &ui.global::<Appearance>(),
                     ui.get_backdrop_width(),
@@ -265,7 +255,10 @@ fn launch(
                 runtime_state.borrow_mut().tick(&ui, Instant::now());
                 backups.poll(&ui);
                 if let Ok(selection) = selections.try_recv() {
+                    #[cfg(not(target_os = "android"))]
                     picking.set(false);
+                    #[cfg(target_os = "android")]
+                    picking.set(matches!(&selection, picker::Selection::File(_)));
                     runtime_preferences.borrow_mut().selection(&ui, selection);
                 }
                 runtime_preferences.borrow_mut().save_with_feedback(&ui);
@@ -273,6 +266,8 @@ fn launch(
         }
     });
     let result = ui.run();
+    #[cfg(target_os = "android")]
+    ANDROID_WINDOW.with(|slot| slot.replace(None));
     if ui.get_screen() == 3 {
         state.borrow().save_active();
     }
@@ -281,7 +276,9 @@ fn launch(
 }
 
 #[cfg(target_os = "android")]
-static ANDROID_BACK: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+thread_local! {
+    static ANDROID_WINDOW: RefCell<Option<slint::Weak<AppWindow>>> = const { RefCell::new(None) };
+}
 
 #[cfg(target_os = "android")]
 #[no_mangle]
@@ -289,23 +286,20 @@ pub extern "system" fn Java_org_shogirust_app_ShogiActivity_backRequested(
     _env: jni::JNIEnv<'_>,
     _class: jni::objects::JClass<'_>,
 ) {
-    queue_android_back();
+    let _ = std::panic::catch_unwind(queue_android_back);
 }
 
 #[cfg(target_os = "android")]
 fn queue_android_back() {
-    ANDROID_BACK.store(true, std::sync::atomic::Ordering::Release);
-}
-
-#[cfg(target_os = "android")]
-fn minimize_android(app: &slint::android::AndroidApp) -> jni::errors::Result<()> {
-    // NativeActivity owns the VM and global activity reference while the app runs.
-    let vm = unsafe { jni::JavaVM::from_raw(app.vm_as_ptr().cast()) }?;
-    let mut env = vm.attach_current_thread()?;
-    let activity = unsafe { jni::objects::JObject::from_raw(app.activity_as_ptr().cast()) };
-    let result = env.call_method(&activity, "minimizeFromRust", "()V", &[]);
-    if env.exception_check()? {
-        env.exception_clear()?;
-    }
-    result.map(|_| ())
+    let _ = slint::invoke_from_event_loop(|| {
+        use slint::platform::{Key, WindowEvent};
+        let Some(ui) = ANDROID_WINDOW.with(|slot| slot.borrow().as_ref()?.upgrade()) else { return };
+        let back = ui.global::<BackNavigation>();
+        back.set_handled(false);
+        ui.window().dispatch_event(WindowEvent::KeyPressed { text: Key::Escape.into() });
+        ui.window().dispatch_event(WindowEvent::KeyReleased { text: Key::Escape.into() });
+        if !back.get_handled() {
+            ui.invoke_navigate_back();
+        }
+    });
 }

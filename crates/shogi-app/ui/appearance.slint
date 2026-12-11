@@ -1,6 +1,15 @@
 import { Theme } from "theme.slint";
 export global Appearance {
     in-out property <bool> move-sound: true;
+    in-out property <int> sound-preset;
+    in-out property <float> sound-volume: 1;
+    callback preview-sound();
+    in-out property <int> column-coordinates: 1;
+    in-out property <int> row-coordinates: 1;
+    pure public function coordinate(mode: int, index: int) -> string {
+        return mode == 3 ? ["一", "二", "三", "四", "五", "六", "七", "八", "九"][index]
+            : mode == 2 ? ["a", "b", "c", "d", "e", "f", "g", "h", "i"][index] : (index + 1) + "";
+    }
     in-out property <int> style: 0;
     in-out property <int> piece-shape: 0;
     in-out property <color> board-color: #d6ac70;
@@ -37,6 +46,7 @@ export global Appearance {
     }
     in-out property <string> image-status;
     callback choose-image();
+    callback backdrop-decoded(image);
     callback clear-image;
     callback parse-hex(string) -> color;
     out property <[string]> board-textures: ["Solid", "Wood", "Brushed Steel", "Glass"];

@@ -46,7 +46,7 @@ pub fn open(sender: Sender<Selection>) {
 mod android {
     use super::*;
     use jni::{
-        objects::{JClass, JObject, JString},
+        objects::{JClass, JObject, JString, JValue},
         sys::jint,
         JNIEnv, JavaVM,
     };
@@ -77,15 +77,25 @@ mod android {
     }
 
     pub fn call_activity(app: &AndroidApp, method: &str) -> jni::errors::Result<()> {
+        call_java(app, method, "()V", &[])
+    }
+
+    pub fn play_sound(app: &AndroidApp, preset: i32, volume: f32) -> jni::errors::Result<()> {
+        call_java(app, "playMoveSound", "(IF)V", &[JValue::Int(preset), JValue::Float(volume)])
+    }
+
+    fn call_java(app: &AndroidApp, method: &str, signature: &str, args: &[JValue<'_, '_>]) -> jni::errors::Result<()> {
         // The VM and the borrowed global Activity reference are valid while AndroidApp is live.
         let vm = unsafe { JavaVM::from_raw(app.vm_as_ptr().cast()) }?;
         let mut env = vm.attach_current_thread()?;
         let activity = unsafe { JObject::from_raw(app.activity_as_ptr().cast()) };
-        let result = env.call_method(&activity, method, "()V", &[]);
+        let result = env.with_local_frame(8, |env| {
+            env.call_method(&activity, method, signature, args).map(|_| ())
+        });
         if env.exception_check()? {
             env.exception_clear()?;
         }
-        result.map(|_| ())
+        result
     }
 
     fn send(selection: Selection) {
@@ -102,16 +112,23 @@ mod android {
         path: JString<'_>,
         status: jint,
     ) {
-        let selection = match status {
-            0 => Selection::Cancelled,
-            1 => env.get_string(&path).map_or(Selection::Failed, |value| {
-                Selection::File(String::from(value).into())
-            }),
-            _ => Selection::Failed,
-        };
-        send(selection);
+        let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            let selection = match status {
+                0 => Selection::Cancelled,
+                1 if !path.is_null() => env.get_string(&path).map_or(Selection::Failed, |value| {
+                    Selection::File(String::from(value).into())
+                }),
+                _ => Selection::Failed,
+            };
+            if env.exception_check().unwrap_or(true) {
+                let _ = env.exception_clear();
+                send(Selection::Failed);
+            } else {
+                send(selection);
+            }
+        }));
     }
 }
 
 #[cfg(target_os = "android")]
-pub use android::{backup, call_activity, open};
+pub use android::{backup, call_activity, open, play_sound};

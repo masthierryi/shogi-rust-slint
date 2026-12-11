@@ -1,3 +1,4 @@
+import "../../../assets/fonts/coordinates.ttf";
 import { Theme, Label, Card, Caption } from "theme.slint";
 import { Appearance, BoardSurface } from "appearance.slint";
 import { PieceTile, PieceFace } from "pieces.slint";
@@ -99,21 +100,24 @@ export component GameBoard inherits Rectangle {
         }
         Rectangle { border-width: 2px; border-color: Appearance.grid-ink.with-alpha(Appearance.grid-opacity); }
     }
-    Rectangle {
+    if Appearance.row-coordinates != 0 : Rectangle {
         x: field.x + field.width + 4px; y: field.y; width: 16px; height: field.height;
         background: transparent;
         for i in 9 : Label {
             y: i * root.cell-height; width: parent.width; height: root.cell-height;
             horizontal-alignment: center; vertical-alignment: center;
-            text: root.flipped ? 9 - i : i + 1; font-size: 11px; font-weight: 600; color: Theme.muted;
+            text: Appearance.coordinate(Appearance.row-coordinates, root.flipped ? 8 - i : i);
+            font-family: Appearance.row-coordinates == 3 ? "Board Coordinates" : ""; font-size: 11px; font-weight: 600; color: Theme.muted;
         }
     }
     for index in 9 : Rectangle {
         x: field.x + index * root.cell-size; y: field.y - root.file-strip-height;
         width: root.cell-size; height: root.file-strip-height;
+        visible: Appearance.column-coordinates != 0;
         background: transparent;
         Label { width: parent.width; height: parent.height; horizontal-alignment: center;
-            text: root.flipped ? index + 1 : 9 - index; font-size: 11px; font-weight: 600; color: Theme.muted; }
+            text: Appearance.coordinate(Appearance.column-coordinates, Appearance.column-coordinates == 1 || Appearance.column-coordinates == 3 ? (root.flipped ? index : 8 - index) : (root.flipped ? 8 - index : index));
+            font-family: Appearance.column-coordinates == 3 ? "Board Coordinates" : ""; font-size: 11px; font-weight: 600; color: Theme.muted; }
     }
     if root.stands : CaptureStand {
         x: field.x; y: round((field.y + field.height + 8px) / 1px) * 1px;

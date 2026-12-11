@@ -1,6 +1,57 @@
 import { PageScroll, ChoiceBox } from "scroll.slint";
 import { Action, SectionTitle, Label, Note, Panel, Caption, Theme } from "theme.slint";
-import { GameBoard, BoardCell } from "board.slint";
+import { PieceTile, PieceFace } from "pieces.slint";
+import { Appearance, BoardSurface } from "appearance.slint";
+
+export global TsumeTips {
+    out property <[string]> by-length: [
+        "1. Pattern Recognition: Mating shapes like Atama-kin, Hara-kin, and Ikken-ryu repeat constantly in real games—memorize their geometry.\n\n2. Attackers vs. Defenders: Count every attacker and defender covering each square around the King, and map all escape routes before moving.\n\n3. Hand Drops First: Check drop mates (Uchi-zume) first, since a dropped piece cannot be avoided by moving away unless the King captures it.",
+        "1. Save Gold for the Finish: Keep a Gold (Kin) in reserve for move 3; it is often best to sacrifice a higher-value piece (Rook, Bishop, or Silver) on move 1 to clear space.\n\n2. Restrict Escape Squares: Use your first check to drive the King toward the edge or a tighter corner where its flight squares drop to zero.\n\n3. Reduce to a 1-Move Mate: Treat move 1 as a setup move that forces the King into a known 1-Move checkmate pattern.",
+        "1. Chain Two Motifs: Combine a clearance or decoy sacrifice (Sute-goma) first, then herd the King into a 3-Move finishing net.\n\n2. Look for Discovered Checks: Use Aki-ote (discovered checks) to reposition a front piece while simultaneously forcing the King to respond.\n\n3. Test Interpositions (Ai-goma): When checking from afar with Rook, Bishop, or Lance, verify that a cheap piece drop cannot block the mate.",
+        "1. Break Into Three Phases: (a) strip the King's guard, (b) drive it into open or cornered territory, and (c) close the net with short-range generals.\n\n2. Conserve Hand Pieces: Avoid dropping pieces early if a board piece can deliver the same forcing check.\n\n3. Check Unpromoted Moves (Narazu): Leaving a Silver or Knight unpromoted often preserves backward or diagonal control needed on moves 5–7.",
+        "1. Force Single-Reply Lines (Ittesuki): Prioritize checks that leave the King with only one legal response to keep calculation linear.\n\n2. Track Exact Material Balance: Count every piece sacrificed along the forcing ladder so you still hold the exact mating piece at move 9.\n\n3. Use Attraction Sacrifices: Lure the King onto self-blocking squares occupied or hemmed in by its own pieces."
+    ];
+}
+
+component MovementCard inherits Panel {
+    in property <PieceFace> face;
+    in property <int> diagram;
+    Caption { text: ["Fu (Pawn)","Kyo (Lance)","Kei (Knight)","Gin (Silver)","Kin (Gold)","Kaku (Bishop)","Hi (Rook)","Ou (King)","To / Fu-nari (Promoted Pawn)","Nari-kyo (Promoted Lance)","Nari-kei (Promoted Knight)","Nari-gin (Promoted Silver)","Uma / Kaku-nari (Promoted Bishop)","Ryu / Hi-nari (Promoted Rook)"][root.diagram]; wrap: word-wrap; horizontal-alignment: center; }
+    Rectangle {
+        height: field.height;
+        field := Rectangle {
+            width: max(1px, min(parent.width, 114px)); height: self.width;
+            x: (parent.width - self.width) / 2;
+            BoardSurface { }
+            PieceTile { width: parent.width / 3; height: parent.height / 3; x: self.width; y: self.height; face: root.face; }
+            for line in 2 : Rectangle { x: (line + 1) * parent.width / 3; width: 1px; background: Appearance.grid-ink.with-alpha(Appearance.grid-opacity); }
+            for line in 2 : Rectangle { y: (line + 1) * parent.height / 3; height: 1px; background: Appearance.grid-ink.with-alpha(Appearance.grid-opacity); }
+            for index in 8 : spot := Rectangle {
+                property <int> square: index < 4 ? index : index + 1;
+                property <bool> diagonal: index == 0 || index == 2 || index == 5 || index == 7;
+                property <bool> slide: (root.diagram == 1 && index == 1)
+                    || ((root.diagram == 5 || root.diagram == 12) && diagonal)
+                    || ((root.diagram == 6 || root.diagram == 13) && !diagonal);
+                property <bool> jump: root.diagram == 2 && (index == 0 || index == 2);
+                width: parent.width / 3; height: parent.height / 3;
+                x: mod(square, 3) * self.width; y: floor(square / 3) * self.height;
+                if spot.slide || spot.jump : Path {
+                    x: parent.width / 4; y: parent.height / 4;
+                    width: parent.width / 2; height: parent.height / 2;
+                    viewbox-width: 20; viewbox-height: 20;
+                    stroke: Appearance.marker-ink; stroke-width: 2px;
+                    commands: spot.jump ? (index == 0 ? "M14 18 L6 2 M6 2 L5 8 M6 2 L11 6" : "M6 18 L14 2 M14 2 L9 6 M14 2 L15 8") : ["M17 17 L3 3 M4 12 L3 3 L12 4","M10 17 L10 3 M6 8 L10 3 L14 8","M3 17 L17 3 M8 4 L17 3 L16 12","M17 10 L3 10 M8 14 L3 10 L8 6","M10 10 L10 10 M10 10 L10 10 L10 10","M3 10 L17 10 M12 6 L17 10 L12 14","M17 3 L3 17 M12 16 L3 17 L4 8","M10 3 L10 17 M14 12 L10 17 L6 12","M3 3 L17 17 M16 8 L17 17 L8 16"][spot.square];
+                }
+                if !spot.slide && !spot.jump && root.diagram != 2 && root.face.directions[[7, 0, 1, 6, 2, 5, 4, 3][index]] : Rectangle {
+                    width: 7px; height: 7px; border-radius: 3.5px;
+                    x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2;
+                    background: Appearance.marker-ink;
+                }
+            }
+            Rectangle { border-width: 1px; border-color: Appearance.grid-ink.with-alpha(Appearance.grid-opacity); }
+        }
+    }
+}
 
 component GlossaryEntry inherits VerticalLayout {
     in property <string> term;
@@ -20,13 +71,10 @@ component RuleCard inherits Panel {
     }
 }
 export component Tutorial inherits Rectangle {
-    in property <[BoardCell]> cells;
-    in property <string> name;
-    callback preview(int, bool, int);
-    private property <bool> promoted;
+    in property <[PieceFace]> faces;
     scroll := PageScroll {
         width: parent.width; height: parent.height;
-        viewport-height: content.height;
+        viewport-height: content.preferred-height;
         content := VerticalLayout {
             x: 0px; y: 0px; width: scroll.width; height: self.preferred-height;
             spacing: 12px; padding-bottom: 60px;
@@ -44,29 +92,24 @@ export component Tutorial inherits Rectangle {
                     Action { text: "Repetition"; clicked => { root.jump(draws.y); } }
                     Action { text: "Glossary"; clicked => { root.jump(glossary.y); } }
                 }
+                Action { text: "Tsume Tips"; clicked => { root.jump(tips.y); } }
             }
-            demo := Panel {
+            demo := VerticalLayout {
+                spacing: 8px;
                 SectionTitle { text: "Piece movement"; }
-                Note { text: "Tap the center piece to reveal its legal moves."; }
-                selector := ChoiceBox {
-                    min-height: 44px; model: ["Pawn (Fu)", "Lance (Kyo)", "Knight (Kei)", "Silver (Gin)", "Gold (Kin)", "Bishop (Kaku)", "Rook (Hi)", "King (Gyoku)"];
-                    selected => {
-                        if self.current-index == 4 || self.current-index == 7 { root.promoted = false; }
-                        root.preview(self.current-index, root.promoted, 40);
-                    }
+                Note { text: "Dots show steps, arrows show sliding moves, and double chevrons show knight jumps beyond the diagram."; wrap: word-wrap; }
+                for row in 7 : HorizontalLayout {
+                    spacing: 8px;
+                    MovementCard { horizontal-stretch: 1; width: (parent.width - 8px) / 2; diagram: [0, 1, 2, 3, 5, 6, 7][row]; face: root.faces[self.diagram]; }
+                    MovementCard { horizontal-stretch: 1; width: (parent.width - 8px) / 2; diagram: [8, 9, 10, 11, 12, 13, 4][row]; face: root.faces[self.diagram]; }
                 }
-                HorizontalLayout {
-                    spacing: 5px;
-                    Action { text: "Normal"; active: !root.promoted; clicked => { root.promoted = false; root.preview(selector.current-index, false, 40); } }
-                    Action { text: "Promoted"; active: root.promoted; enabled: selector.current-index != 4 && selector.current-index != 7;
-                        clicked => { root.promoted = true; root.preview(selector.current-index, true, 40); } }
+            }
+            tips := Panel {
+                SectionTitle { text: "Tsume Tips"; }
+                for advice[index] in TsumeTips.by-length : GlossaryEntry {
+                    term: (index * 2 + 1) + "-Move";
+                    definition: advice;
                 }
-                Rectangle {
-                    height: round((max(30px, badge.preferred-height + 10px)) / 1px) * 1px; border-radius: 8px; background: Theme.elevated;
-                    badge := Caption { x: 8px; width: round((parent.width - 16px) / 1px) * 1px; height: parent.height; text: root.name; horizontal-alignment: center; }
-                }
-                GameBoard { height: round((min(340px, root.width * 0.85)) / 1px) * 1px; stands: false; cells: root.cells;
-                    square-pressed(square) => { root.preview(selector.current-index, root.promoted, square); } }
             }
             drops := RuleCard { title: "Drops (Uchi)"; body: "A capture goes to your stand in its original form. On a later turn, place it on an empty square instead of moving. A dropped piece starts unpromoted and must have a possible future move."; }
             promotion := RuleCard { title: "Promotion (Nari)"; body: "The last three ranks are your promotion zone. Eligible pieces may promote when they start or finish a move there. A pawn, lance, or knight must promote if it would have no future move. In Japanese, promotion is Nari (成). Add -nari to the short name when announcing promotion: Fu-nari (歩成), Gin-nari (銀成), Kei-nari (桂成), Kyo-nari (香成), Kaku-nari (角成), and Hi-nari (飛成). The resulting pieces are called Tokin, Nari-gin, Nari-kei, Nari-kyo, Uma, and Ryu."; }

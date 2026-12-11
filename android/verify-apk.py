@@ -33,6 +33,7 @@ def main():
             symbols = inspect(readelf, "--dyn-syms", "--wide", library)
             for symbol in (
                 "ANativeActivity_onCreate",
+                "Java_org_shogirust_app_ShogiActivity_backRequested",
                 "Java_org_shogirust_app_ShogiActivity_backdropSelected",
             ):
                 if not any(line.rstrip().endswith(" " + symbol) and " UND " not in line

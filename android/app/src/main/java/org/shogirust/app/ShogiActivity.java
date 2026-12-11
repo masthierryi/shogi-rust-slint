@@ -22,6 +22,10 @@ import java.io.FileInputStream;
 import android.media.MediaPlayer;
 
 public final class ShogiActivity extends NativeActivity {
+    static {
+        // NativeActivity loads ANativeActivity_onCreate separately from ART's JNI lookup.
+        System.loadLibrary("shogi_app");
+    }
     private static final int BACKDROP_REQUEST = 21;
     private static final int IMPORT_REQUEST = 22;
     private static final int EXPORT_REQUEST = 23;
@@ -56,17 +60,17 @@ public final class ShogiActivity extends NativeActivity {
         super.onDestroy();
     }
 
-    public void playMoveSound() {
+    public void playMoveSound(int preset, float volume) {
         runOnUiThread(() -> {
             if (isDestroyed() || isFinishing()) return;
             try {
                 if (movePlayer != null) movePlayer.release();
                 MediaPlayer player = new MediaPlayer();
                 movePlayer = player;
-                player.setDataSource(new File(getFilesDir(), "move-sound.mp3").getAbsolutePath());
+                player.setDataSource(new File(getFilesDir(), "move-sound-" + preset + ".mp3").getAbsolutePath());
                 player.setOnPreparedListener(ready -> {
                     if (movePlayer == ready) {
-                        try { ready.start(); } catch (RuntimeException ignored) { }
+                        try { ready.setVolume(volume, volume); ready.start(); } catch (RuntimeException ignored) { }
                     }
                 });
                 player.setOnCompletionListener(this::releaseMoveSound);
@@ -126,10 +130,11 @@ public final class ShogiActivity extends NativeActivity {
             Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
             intent.addCategory(Intent.CATEGORY_OPENABLE);
             intent.setType("image/*");
-            intent.putExtra(Intent.EXTRA_MIME_TYPES, new String[] { "image/png", "image/jpeg" });
+            intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
             try {
                 startActivityForResult(intent, BACKDROP_REQUEST);
-            } catch (ActivityNotFoundException | SecurityException error) {
+            } catch (RuntimeException error) {
+                Log.w("ShogiBackdrop", "Could not open the image picker", error);
                 backdropSelected(null, 2);
             }
         });
@@ -225,10 +230,13 @@ public final class ShogiActivity extends NativeActivity {
             } finally {
                 if (!committed) destination.failWrite(output);
             }
-            backdropSelected(selected.getAbsolutePath(), 1);
+            bitmap.recycle();
+            bitmap = null;
+            if (!selected.isFile() || selected.length() == 0) throw new IOException("Image was not saved");
+            reportBackdrop(selected.getAbsolutePath(), 1);
         } catch (IOException | RuntimeException | OutOfMemoryError error) {
             Log.w("ShogiBackdrop", "Could not import background image", error);
-            backdropSelected(null, 2);
+            reportBackdrop(null, 2);
         } finally {
             if (bitmap != null) bitmap.recycle();
         }
@@ -238,5 +246,11 @@ public final class ShogiActivity extends NativeActivity {
         InputStream input = getContentResolver().openInputStream(uri);
         if (input == null) throw new IOException("Cannot open image");
         return input;
+    }
+
+    private void reportBackdrop(String path, int status) {
+        runOnUiThread(() -> {
+            if (!isDestroyed() && !isFinishing()) backdropSelected(path, status);
+        });
     }
 }

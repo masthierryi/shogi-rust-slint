@@ -74,7 +74,7 @@ pub fn name(c: Color) -> &'static str {
 pub fn model<T: Clone + 'static>(rows: Vec<T>) -> ModelRc<T> {
     ModelRc::from(Rc::new(VecModel::from(rows)))
 }
-fn face(piece: PieceKind, c: Color, reversed: bool) -> PieceFace {
+pub(crate) fn face(piece: PieceKind, c: Color, reversed: bool) -> PieceFace {
     let (_, single, upper, lower, letter, _, directions, animal) = PIECES[piece as usize];
     let upper = if piece == PieceKind::King && c == Color::Gote {
         "王"
@@ -159,18 +159,4 @@ pub fn hand(
             })
             .collect(),
     )
-}
-pub fn demo(kind: usize, promote: bool) -> (Position, String) {
-    let i = if promote {
-        [8, 9, 10, 11, 4, 12, 13, 7][kind.min(7)]
-    } else {
-        kind.min(7)
-    };
-    let (name, _, _, _, _, romaji, _, _) = PIECES[i];
-    let piece = [
-        "P", "L", "N", "S", "G", "B", "R", "K", "+P", "+L", "+N", "+S", "+B", "+R",
-    ][i];
-    let p = Position::from_sfen(&format!("k8/9/9/9/4{piece}4/3p1p3/9/9/9 b - 1"))
-        .expect("tutorial diagram");
-    (p, format!("{name} ({romaji})"))
 }

@@ -18,6 +18,7 @@ component SettingsSlider inherits Rectangle {
     in property <float> step: 1;
     in property <float> value;
     callback changed(float);
+    callback finished();
     min-height: 24px; horizontal-stretch: 1;
     forward-focus: keys;
     accessible-role: slider;
@@ -51,7 +52,7 @@ component SettingsSlider inherits Rectangle {
                     keys.focus();
                     root.move-thumb(self.mouse-x);
                 } else if event.kind == PointerEventKind.up && event.button == PointerEventButton.left {
-                    if Appearance.adjusting-slider { root.move-thumb(self.mouse-x); }
+                    if Appearance.adjusting-slider { root.move-thumb(self.mouse-x); root.finished(); }
                     Appearance.adjusting-slider = false;
                 } else if event.kind == PointerEventKind.cancel {
                     Appearance.adjusting-slider = false;
@@ -189,7 +190,7 @@ component CustomOutline inherits Panel {
 
 export component SettingsPanel inherits PageScroll {
     interactive: !Appearance.adjusting-slider;
-    viewport-height: content.height;
+    viewport-height: content.preferred-height;
     viewport-width: self.width;
     content := VerticalLayout {
     x: 0px; y: 0px; width: root.width;
@@ -214,6 +215,13 @@ export component SettingsPanel inherits PageScroll {
         base <=> Appearance.board-color; texture <=> Appearance.board-texture;
         opacity-value <=> Appearance.board-opacity;
     }
+    Panel {
+        SectionTitle { text: "Board Coordinates"; }
+        Caption { text: "Column Coordinates"; }
+        ChoiceBox { model: ["Off", "Numbers (9–1)", "Letters (a–i)", "Kanji (一–九)"]; current-index <=> Appearance.column-coordinates; }
+        Caption { text: "Row Coordinates"; }
+        ChoiceBox { model: ["Off", "Numbers (1–9)", "Letters (a–i)", "Kanji (一–九)"]; current-index <=> Appearance.row-coordinates; }
+    }
     MaterialEditor {
         pieces: true; base <=> Appearance.piece-color; texture <=> Appearance.piece-texture;
         opacity-value <=> Appearance.piece-opacity; dim <=> Appearance.piece-dim;
@@ -226,8 +234,9 @@ export component SettingsPanel inherits PageScroll {
         SectionTitle { text: "Promoted Piece Text Color"; }
         ColorControls { base <=> Appearance.promoted-ink; }
     }
-    CustomOutline { label: "Grid & Border Color"; value <=> Appearance.grid-color; }
     Panel {
+        SectionTitle { text: "Grid & Border"; }
+        CustomOutline { label: "Grid & Border Color"; value <=> Appearance.grid-color; }
         Caption { text: "Grid & Border Opacity"; }
         HorizontalLayout {
             spacing: 8px;
@@ -237,11 +246,25 @@ export component SettingsPanel inherits PageScroll {
     }
     CustomOutline { label: "Piece Border Color"; value <=> Appearance.piece-border-color; }
     Panel {
-        SectionTitle { text: "Move Sound"; }
+        SectionTitle { text: "Audio"; }
+        Caption { text: "Move Sound"; }
         HorizontalLayout {
             spacing: 8px;
-            Action { text: "On"; active: Appearance.move-sound; clicked => { Appearance.move-sound = true; } }
+            Action { text: "On"; active: Appearance.move-sound; clicked => { Appearance.move-sound = true; Appearance.preview-sound(); } }
             Action { text: "Off"; active: !Appearance.move-sound; clicked => { Appearance.move-sound = false; } }
+        }
+        Caption { text: "Move Sound Preset"; }
+        ChoiceBox { model: ["Classic", "Wood", "Sharp", "Soft"]; current-index <=> Appearance.sound-preset;
+            selected => { Appearance.preview-sound(); }
+        }
+        Caption { text: "Volume"; }
+        HorizontalLayout {
+            spacing: 8px;
+            SettingsSlider { minimum: 0; maximum: 1; step: 0.05; value: Appearance.sound-volume;
+                changed(value) => { Appearance.sound-volume = value; }
+                finished => { Appearance.preview-sound(); }
+            }
+            Label { width: 42px; text: round(Appearance.sound-volume * 100) + "%"; horizontal-alignment: right; }
         }
     }
     Panel {

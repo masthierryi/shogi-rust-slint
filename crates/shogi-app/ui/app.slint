@@ -5,9 +5,10 @@ import { Palette } from "std-widgets.slint";
 import { BackNavigation, PageScroll, ChoiceBox } from "scroll.slint";
 import { Theme, Action, Heading, Label, Note, Card, Panel, SectionTitle, Caption, MenuRow } from "theme.slint";
 import { GameBoard, BoardCell, InHand } from "board.slint";
+import { PieceFace } from "pieces.slint";
 import { SettingsPanel, BackupControls } from "settings.slint";
 import { Appearance } from "appearance.slint";
-import { Tutorial } from "tutorial.slint";
+import { Tutorial, TsumeTips } from "tutorial.slint";
 export { Theme, Appearance, BackNavigation, BackupControls }
 export struct PuzzlePattern { label: string, detail: string, available: bool }
 
@@ -250,20 +251,12 @@ export component AppWindow inherits Window {
     in property <string> ranking-rules-text;
     property <bool> ranking-rules-open;
     private property <int> tips-length: 0;
-    private property <[string]> puzzle-tips: [
-        "1. Pattern Recognition: Mating shapes like Atama-kin, Hara-kin, and Ikken-ryu repeat constantly in real games—memorize their geometry.\n\n2. Attackers vs. Defenders: Count every attacker and defender covering each square around the King, and map all escape routes before moving.\n\n3. Hand Drops First: Check drop mates (Uchi-zume) first, since a dropped piece cannot be avoided by moving away unless the King captures it.",
-        "1. Save Gold for the Finish: Keep a Gold (Kin) in reserve for move 3; it is often best to sacrifice a higher-value piece (Rook, Bishop, or Silver) on move 1 to clear space.\n\n2. Restrict Escape Squares: Use your first check to drive the King toward the edge or a tighter corner where its flight squares drop to zero.\n\n3. Reduce to a 1-Move Mate: Treat move 1 as a setup move that forces the King into a known 1-Move checkmate pattern.",
-        "1. Chain Two Motifs: Combine a clearance or decoy sacrifice (Sute-goma) first, then herd the King into a 3-Move finishing net.\n\n2. Look for Discovered Checks: Use Aki-ote (discovered checks) to reposition a front piece while simultaneously forcing the King to respond.\n\n3. Test Interpositions (Ai-goma): When checking from afar with Rook, Bishop, or Lance, verify that a cheap piece drop cannot block the mate.",
-        "1. Break Into Three Phases: (a) strip the King's guard, (b) drive it into open or cornered territory, and (c) close the net with short-range generals.\n\n2. Conserve Hand Pieces: Avoid dropping pieces early if a board piece can deliver the same forcing check.\n\n3. Check Unpromoted Moves (Narazu): Leaving a Silver or Knight unpromoted often preserves backward or diagonal control needed on moves 5–7.",
-        "1. Force Single-Reply Lines (Ittesuki): Prioritize checks that leave the King with only one legal response to keep calculation linear.\n\n2. Track Exact Material Balance: Count every piece sacrificed along the forcing ladder so you still hold the exact mating piece at move 9.\n\n3. Use Attraction Sacrifices: Lure the King onto self-blocking squares occupied or hemmed in by its own pieces."
-    ];
     in property <bool> can-advance;
     in property <bool> can-retry;
     in property <bool> can-more;
     in property <bool> can-undo;
     in property <string> sfen;
-    in property <[BoardCell]> tutorial-cells;
-    in property <string> tutorial-name;
+    in property <[PieceFace]> tutorial-faces;
     callback go-home();
     callback resume-session();
     in property <string> continue-label;
@@ -285,13 +278,6 @@ export component AppWindow inherits Window {
             root.confirm-home = false;
         } else if root.drawer {
             root.drawer = false;
-        } else if root.screen == 3 && root.session-title == "1-Minute Challenge" {
-            root.go-home();
-            root.screen = 6;
-        } else if root.screen == 3 && (root.session-title == "Tsume Shogi" || root.session-title == "Endgame") {
-            root.go-home();
-            root.select-tab(root.puzzle-tab);
-            root.screen = 1;
         } else if root.screen != 0 {
             root.quick-settings = false;
             root.guide-from-match = false;
@@ -307,7 +293,6 @@ export component AppWindow inherits Window {
     callback select-hand(bool, int);
     callback choose-promotion(int);
     callback game-action(int);
-    callback preview(int, bool, int);
     private property <int> puzzle-tab: 1;
     private property <int> setup-kind;
     private property <int> setup-level: 3;
@@ -416,7 +401,7 @@ export component AppWindow inherits Window {
 
     if root.screen == 0 : PageScroll {
         x: round(((parent.width - root.body-width) / 2) / 1px) * 1px; y: 72px; width: root.body-width; height: round((parent.height - 84px) / 1px) * 1px;
-        viewport-height: page-0.height;
+        viewport-height: page-0.preferred-height;
         page-0 := VerticalLayout { x: 0px; y: 0px; width: root.body-width; height: self.preferred-height;
             padding-top: 4px; padding-bottom: 12px; spacing: 10px; alignment: start;
             Panel {
@@ -476,7 +461,7 @@ export component AppWindow inherits Window {
             HomeCard {
                 title: "Tutorial & Guide"; symbol: "?"; detail: "Learn rules, piece movements, and tsume tactics";
                 chevron: ">"; title-weight: 700;
-                clicked => { root.preview(0, false, 40); root.screen = 4; }
+                clicked => { root.screen = 4; }
             }
             if root.status != "" : Note { text: root.status; }
         }
@@ -484,7 +469,7 @@ export component AppWindow inherits Window {
 
     if root.screen == 1 : PageScroll {
         x: round(((parent.width - root.body-width) / 2) / 1px) * 1px; y: 68px; width: root.body-width; height: round((parent.height - 80px) / 1px) * 1px;
-        viewport-height: page-1.height;
+        viewport-height: page-1.preferred-height;
         page-1 := VerticalLayout { x: 0px; y: 0px; width: root.body-width; height: self.preferred-height;
             spacing: 12px; alignment: start;
             Panel {
@@ -539,7 +524,7 @@ export component AppWindow inherits Window {
 
     if root.screen == 2 : PageScroll {
         x: round(((parent.width - root.body-width) / 2) / 1px) * 1px; y: 70px; width: root.body-width; height: round((parent.height - 82px) / 1px) * 1px;
-        viewport-height: page-2.height;
+        viewport-height: page-2.preferred-height;
         page-2 := VerticalLayout { x: 0px; y: 0px; width: root.body-width; height: self.preferred-height; alignment: start; Panel {
         SectionTitle { text: root.setup-kind == 0 ? "Play vs AI" : "Local match"; }
         Label { text: root.setup-kind == 0 ? "Your side" : "Board orientation"; }
@@ -613,15 +598,14 @@ export component AppWindow inherits Window {
 
     if root.screen == 4 : Tutorial {
         x: round(((parent.width - root.body-width) / 2) / 1px) * 1px; y: 60px; width: root.body-width; height: round((parent.height - 65px) / 1px) * 1px;
-        cells: root.tutorial-cells; name: root.tutorial-name;
-        preview(kind, promote, square) => { root.preview(kind, promote, square); }
+        faces: root.tutorial-faces;
     }
     if root.screen == 5 : SettingsPanel {
         x: round(((parent.width - root.body-width) / 2) / 1px) * 1px; y: 62px; width: root.body-width; height: round((parent.height - 68px) / 1px) * 1px;
     }
     if root.screen == 6 : PageScroll {
         x: round(((parent.width - root.body-width) / 2) / 1px) * 1px; y: 68px; width: root.body-width; height: round((parent.height - 80px) / 1px) * 1px;
-        viewport-height: page-6.height;
+        viewport-height: page-6.preferred-height;
         page-6 := VerticalLayout { x: 0px; y: 0px; width: root.body-width; height: self.preferred-height; alignment: start;
             Panel {
                 SectionTitle { text: "Solve as many as you can"; }
@@ -707,17 +691,18 @@ export component AppWindow inherits Window {
             x: round((parent.width - self.width) / 2px) * 1px;
             y: round((parent.height - self.height) / 2px) * 1px;
             width: min(parent.width - 28px, 420px);
-            height: min(parent.height - 70px, 520px);
+            height: max(1px, min(parent.height - 70px, 520px));
             background: Theme.surface; border-radius: Theme.radius-lg; border-width: 1px; border-color: Theme.border;
             VerticalLayout {
                 padding: 16px; spacing: 12px;
                 Heading { text: "Tips for " + root.puzzle-tabs[root.tips-length] + " Puzzles"; horizontal-alignment: left; }
                 PageScroll {
                     vertical-stretch: 1;
-                    viewport-height: tips-body.height;
+                    min-height: 0px;
+                    viewport-height: tips-body.preferred-height;
                     tips-body := VerticalLayout {
                         width: parent.width; height: self.preferred-height; padding: 4px;
-                        Note { text: root.puzzle-tips[root.tips-length - 1]; wrap: word-wrap; horizontal-alignment: left; }
+                        Note { text: TsumeTips.by-length[root.tips-length - 1]; wrap: word-wrap; horizontal-alignment: left; }
                     }
                 }
                 Action { text: "Close"; clicked => { root.tips-length = 0; } }
@@ -728,19 +713,18 @@ export component AppWindow inherits Window {
         background: #0000008c;
         TouchArea { }
         card := Rectangle {
-            width: round((min(parent.width - 30px, 360px)) / 1px) * 1px; height: menu.preferred-height;
+            width: round((min(parent.width - 30px, 360px)) / 1px) * 1px; height: min(menu.preferred-height, max(1px, parent.height - 24px));
             x: round(((parent.width - self.width) / 2) / 1px) * 1px; y: round(((parent.height - self.height) / 2) / 1px) * 1px;
             background: Theme.surface; border-radius: Theme.radius-lg; border-width: 1px; border-color: Theme.border;
-            menu := VerticalLayout {
-                padding: 16px; spacing: 8px;
+            menu-scroll := PageScroll {
+                width: parent.width; height: parent.height;
+                viewport-height: menu.preferred-height;
+                menu := VerticalLayout {
+                    width: menu-scroll.width; height: self.preferred-height;
+                    padding: 16px; spacing: 8px;
                 if root.ranking-rules-open : Heading { text: "Tsume Ranking Rules"; font-size: 18px; }
-                if root.ranking-rules-open : PageScroll {
-                    height: min(390px, root.height - 180px);
-                    viewport-height: rules-body.height;
-                    rules-body := VerticalLayout {
-                        width: parent.width; height: self.preferred-height; spacing: 12px;
-                        Note { text: root.ranking-rules-text; horizontal-alignment: left; wrap: word-wrap; }
-                    }
+                if root.ranking-rules-open : Note {
+                    text: root.ranking-rules-text; horizontal-alignment: left; wrap: word-wrap;
                 }
                 if root.ranking-rules-open : Action { text: "Close"; clicked => { root.ranking-rules-open = false; } }
                 if !root.ranking-rules-open : Heading { text: root.promote-choice ? "Promote this piece?" : root.confirm-home ? "Return home?" : "Game menu"; font-size: 18px; }
@@ -765,6 +749,7 @@ export component AppWindow inherits Window {
                     MenuRow { symbol: "▣"; text: "Copy SFEN"; clicked => { clipboard.select-all(); clipboard.copy(); root.drawer = false; root.game-action(4); } }
                     Rectangle { height: 1px; background: Theme.border; }
                     Action { text: "Close"; clicked => { root.drawer = false; } }
+                }
                 }
             }
         }
