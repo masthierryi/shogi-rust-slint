@@ -3,6 +3,35 @@ use std::{fs, path::Path};
 
 const BUNDLED: &[u8] = include_bytes!("../../../assets/shogi_puzzles.db");
 pub const MOVE_COUNTS: [usize; 5] = [1, 3, 5, 7, 9];
+pub fn pattern_display_name(tag: &str) -> String {
+    let named = match tag {
+        "Head gold" => "Head Gold (Atama-kin)",
+        "Side gold" => "Belly Gold (Hara-kin)",
+        "Rear gold" => "Tail Gold (Shiri-kin)",
+        "Shoulder gold" => "Shoulder Gold (Kata-kin)",
+        "Hip gold" => "Waist Gold (Koshi-kin)",
+        "Head silver" => "Head Silver (Atama-gin)",
+        "Side silver" => "Belly Silver (Hara-gin)",
+        "Forking silver" => "Splitting Silver (Waru-gin)",
+        "One-space dragon" => "One-Square Dragon (Ikken-ryu)",
+        "Rear dragon" => "Rear Dragon (Okuri-ryu)",
+        "One-space horse" => "One-Square Horse (Ikken-uma)",
+        "Hanging knight" => "Hanging Knight (Tsurushi-kei)",
+        "Forking knight" => "Loincloth Knight (Fundoshi-kei)",
+        "Bottom knight" => "Bottom Knight (Soko-kei)",
+        "Bishop drop" => "Bishop Drop (Kaku-uchi)",
+        "Rook drop" => "Rook Drop (Hi-uchi)",
+        "Lance drop" => "Lance Drop (Kyo-uchi)",
+        "Discovered check" => "Discovered Check (Aki-ote)",
+        "Double check" => "Double Check (Ryo-ote)",
+        "Sacrifice decoy" => "Sacrifice Decoy (Sute-goma)",
+        "Pin mate" => "Pin Mate (Shibari)",
+        "Edge mate" => "Edge Mate (Hashi-zume)",
+        "Promoted minor mate" => "Promoted Minor Mate (Nari-goma)",
+        _ => return tag.to_owned(),
+    };
+    named.to_owned()
+}
 pub const CHALLENGE_TAB: usize = 8;
 pub const LONG_MATE_TAB: usize = 9;
 // Shogi Gym's public tsume-rate.js, December 2026.
@@ -44,11 +73,99 @@ pub struct Puzzle {
     pub plies: usize,
     pub pattern: String,
 }
+#[derive(serde::Serialize, serde::Deserialize)]
+pub struct ProgressBackup {
+    records: Vec<(String, i32)>,
+    events: Vec<(i64, i32, String, String, String)>,
+    attempts: Vec<(i64, bool, bool)>,
+    rating: f64,
+}
+
+impl ProgressBackup {
+    pub fn validate(&self) -> bool {
+        let keys: std::collections::HashSet<_> = self.records.iter().map(|r| &r.0).collect();
+        let ids: std::collections::HashSet<_> = self.attempts.iter().map(|r| r.0).collect();
+        (0.0..=2719.0).contains(&self.rating)
+            && keys.len() == self.records.len()
+            && ids.len() == self.attempts.len()
+            && self.records.iter().all(|(key, value)| !key.is_empty() && key.len() < 128 && *value >= 0)
+            && self.attempts.iter().all(|(id, _, _)| *id > 0)
+            && self.events.iter().all(|(id, mode, pattern, result, day)| {
+                *id >= 0 && (0..=9).contains(mode) && !pattern.is_empty()
+                    && matches!(result.as_str(), "win" | "loss" | "hint")
+                    && day.len() == 10 && day.bytes().enumerate().all(|(i, c)| {
+                        if i == 4 || i == 7 { c == b'-' } else { c.is_ascii_digit() }
+                    })
+            })
+    }
+}
+
 pub struct Store {
+    directory: std::path::PathBuf,
     db: Connection,
     progress: Connection,
 }
 impl Store {
+    pub fn active_session(&self) -> Option<crate::session::ActiveSession> {
+        serde_json::from_slice(&fs::read(self.directory.join("active-session.json")).ok()?).ok()
+    }
+
+    pub fn save_active(&self, session: Option<&crate::session::ActiveSession>) -> std::io::Result<()> {
+        let path = self.directory.join("active-session.json");
+        if let Some(session) = session {
+            let bytes = serde_json::to_vec(session).map_err(std::io::Error::other)?;
+            let staging = path.with_extension("tmp");
+            fs::write(&staging, bytes)?;
+            fs::rename(staging, path)
+        } else {
+            match fs::remove_file(path) {
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
+                result => result,
+            }
+        }
+    }
+
+    pub fn puzzle_by_id(&self, id: i64) -> rusqlite::Result<Puzzle> {
+        self.db.query_row("SELECT sfen, solution_usi, move_count, pattern_tag, category FROM puzzles WHERE id=?1", [id], |row| {
+            let line: String = row.get(1)?;
+            let category: String = row.get(4)?;
+            Ok(Puzzle { id, sfen: row.get(0)?, plies: row.get(2)?, pattern: row.get(3)?,
+                line: if category == "Endgame" { vec![] } else { line.split_whitespace().map(str::to_owned).collect() } })
+        })
+    }
+
+    pub fn export_progress(&self) -> rusqlite::Result<(String, ProgressBackup)> {
+        let tx = self.progress.unchecked_transaction()?;
+        let records = tx.prepare("SELECT key,value FROM records ORDER BY key")?
+            .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<rusqlite::Result<_>>()?;
+        let events = tx.prepare("SELECT puzzle_id,mode,pattern,result,day FROM puzzle_events ORDER BY rowid")?
+            .query_map([], |r| Ok((r.get(0)?,r.get(1)?,r.get(2)?,r.get(3)?,r.get(4)?)))?.collect::<rusqlite::Result<_>>()?;
+        let attempts = tx.prepare("SELECT puzzle_id,finished,hinted FROM rated_attempts ORDER BY puzzle_id")?
+            .query_map([], |r| Ok((r.get(0)?,r.get(1)?,r.get(2)?)))?.collect::<rusqlite::Result<_>>()?;
+        let rating = tx.query_row("SELECT rating FROM gym_rating WHERE id=1", [], |r| r.get(0))?;
+        let exported_at = tx.query_row("SELECT strftime('%Y-%m-%dT%H:%M:%SZ','now')", [], |r| r.get(0))?;
+        tx.commit()?;
+        Ok((exported_at, ProgressBackup { records, events, attempts, rating }))
+    }
+
+    pub fn replace_progress(&self, data: Option<&ProgressBackup>) -> rusqlite::Result<()> {
+        let tx = self.progress.unchecked_transaction()?;
+        tx.execute_batch("DELETE FROM records; DELETE FROM puzzle_events; DELETE FROM rated_attempts;")?;
+        let rating = if let Some(data) = data {
+            let mut records = tx.prepare("INSERT INTO records VALUES(?1,?2)")?;
+            for (key, value) in &data.records { records.execute(params![key, value])?; }
+            let mut events = tx.prepare("INSERT INTO puzzle_events(puzzle_id,mode,pattern,result,day) VALUES(?1,?2,?3,?4,?5)")?;
+            for (id, mode, pattern, result, day) in &data.events { events.execute(params![id,mode,pattern,result,day])?; }
+            let mut attempts = tx.prepare("INSERT INTO rated_attempts VALUES(?1,?2,?3)")?;
+            for (id, finished, hinted) in &data.attempts { attempts.execute(params![id,finished,hinted])?; }
+            data.rating
+        } else {
+            320.0
+        };
+        tx.execute("UPDATE gym_rating SET rating=?1 WHERE id=1", [rating])?;
+        tx.commit()
+    }
+
     pub fn open(dir: &Path) -> Result<Self, Box<dyn std::error::Error>> {
         fs::create_dir_all(dir)?;
         let seed = dir.join("shogi_puzzles-v4.db");
@@ -119,7 +236,7 @@ impl Store {
         }
         tx.execute("INSERT OR IGNORE INTO gym_rating VALUES(1,?1)", [initial])?;
         tx.commit()?;
-        Ok(Self { db, progress })
+        Ok(Self { directory: dir.into(), db, progress })
     }
     pub fn patterns(&self, plies: usize) -> rusqlite::Result<Vec<(String, i32)>> {
         let mut stmt=self.db.prepare("SELECT tag,count(p.id) FROM puzzle_patterns LEFT JOIN puzzles p ON p.category='Mate' AND p.move_count=puzzle_patterns.move_count AND p.pattern_tag=tag WHERE puzzle_patterns.move_count=?1 GROUP BY tag ORDER BY tag!='Uncategorized',tag")?;

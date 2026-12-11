@@ -8,6 +8,7 @@ import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.window.OnBackInvokedDispatcher;
+import android.window.OnBackInvokedCallback;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.util.AtomicFile;
@@ -16,10 +17,18 @@ import java.io.File;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.OutputStream;
+import java.io.FileInputStream;
+import android.media.MediaPlayer;
 
 public final class ShogiActivity extends NativeActivity {
     private static final int BACKDROP_REQUEST = 21;
-    private static final int MAX_BACKDROP_EDGE = 1600;
+    private static final int IMPORT_REQUEST = 22;
+    private static final int EXPORT_REQUEST = 23;
+    private static final long MAX_BACKUP_BYTES = 100L * 1024 * 1024;
+    private MediaPlayer movePlayer;
+    private static final int MAX_BACKDROP_EDGE = 1280;
+    private OnBackInvokedCallback backCallback;
 
     private static native void backdropSelected(String path, int status);
 
@@ -29,9 +38,76 @@ public final class ShogiActivity extends NativeActivity {
     protected void onCreate(Bundle state) {
         super.onCreate(state);
         if (Build.VERSION.SDK_INT >= 33) {
+            backCallback = ShogiActivity::backRequested;
             getOnBackInvokedDispatcher().registerOnBackInvokedCallback(
-                    OnBackInvokedDispatcher.PRIORITY_DEFAULT, ShogiActivity::backRequested);
+                    OnBackInvokedDispatcher.PRIORITY_DEFAULT, backCallback);
         }
+    }
+
+    @Override
+    protected void onDestroy() {
+        if (Build.VERSION.SDK_INT >= 33 && backCallback != null) {
+            getOnBackInvokedDispatcher().unregisterOnBackInvokedCallback(backCallback);
+        }
+        if (movePlayer != null) {
+            movePlayer.release();
+            movePlayer = null;
+        }
+        super.onDestroy();
+    }
+
+    public void playMoveSound() {
+        runOnUiThread(() -> {
+            if (isDestroyed() || isFinishing()) return;
+            try {
+                if (movePlayer != null) movePlayer.release();
+                MediaPlayer player = new MediaPlayer();
+                movePlayer = player;
+                player.setDataSource(new File(getFilesDir(), "move-sound.mp3").getAbsolutePath());
+                player.setOnPreparedListener(ready -> {
+                    if (movePlayer == ready) {
+                        try { ready.start(); } catch (RuntimeException ignored) { }
+                    }
+                });
+                player.setOnCompletionListener(this::releaseMoveSound);
+                player.setOnErrorListener((failed, what, extra) -> {
+                    releaseMoveSound(failed);
+                    return true;
+                });
+                player.prepareAsync();
+            } catch (IOException | RuntimeException ignored) {
+                if (movePlayer != null) releaseMoveSound(movePlayer);
+            }
+        });
+    }
+
+    private void releaseMoveSound(MediaPlayer player) {
+        if (movePlayer == player) {
+            movePlayer = null;
+            player.release();
+        }
+    }
+
+    public void importBackup() {
+        chooseBackup(Intent.ACTION_OPEN_DOCUMENT, IMPORT_REQUEST);
+    }
+
+    public void exportBackup() {
+        chooseBackup(Intent.ACTION_CREATE_DOCUMENT, EXPORT_REQUEST);
+    }
+
+    private void chooseBackup(String action, int request) {
+        runOnUiThread(() -> {
+            Intent intent = new Intent(action);
+            intent.addCategory(Intent.CATEGORY_OPENABLE);
+            intent.setType(request == EXPORT_REQUEST ? "application/json" : "*/*");
+            if (request == EXPORT_REQUEST) intent.putExtra(Intent.EXTRA_TITLE, "shogi-save.json");
+            try {
+                startActivityForResult(intent, request);
+            } catch (ActivityNotFoundException | SecurityException error) {
+                backdropSelected(null, 2);
+            }
+        });
     }
 
     @Override
@@ -39,8 +115,10 @@ public final class ShogiActivity extends NativeActivity {
         backRequested();
     }
 
-    public void finishFromRust() {
-        runOnUiThread(this::finish);
+    public void minimizeFromRust() {
+        runOnUiThread(() -> {
+            if (!isFinishing() && !isDestroyed()) moveTaskToBack(true);
+        });
     }
 
     public void chooseBackdrop() {
@@ -60,6 +138,15 @@ public final class ShogiActivity extends NativeActivity {
     @Override
     protected void onActivityResult(int request, int result, Intent data) {
         super.onActivityResult(request, result, data);
+        if (request == IMPORT_REQUEST || request == EXPORT_REQUEST) {
+            Uri document = data == null ? null : data.getData();
+            if (result != Activity.RESULT_OK || document == null) {
+                backdropSelected(null, 0);
+            } else {
+                new Thread(() -> transferBackup(document, request), "shogi-backup-picker").start();
+            }
+            return;
+        }
         if (request != BACKDROP_REQUEST) return;
         Uri uri = data == null ? null : data.getData();
         if (result != Activity.RESULT_OK || uri == null) {
@@ -67,6 +154,30 @@ public final class ShogiActivity extends NativeActivity {
             return;
         }
         new Thread(() -> importBackdrop(uri), "shogi-backdrop-picker").start();
+    }
+
+    private void transferBackup(Uri document, int request) {
+        File local = new File(getFilesDir(), request == IMPORT_REQUEST ? "backup-import.tmp" : "backup-export.tmp");
+        try (InputStream input = request == IMPORT_REQUEST
+                ? getContentResolver().openInputStream(document) : new FileInputStream(local);
+             OutputStream output = request == IMPORT_REQUEST
+                ? new FileOutputStream(local) : getContentResolver().openOutputStream(document, "wt")) {
+            if (input == null || output == null) throw new IOException("Cannot open backup document");
+            byte[] buffer = new byte[16384];
+            long total = 0;
+            int count;
+            while ((count = input.read(buffer)) != -1) {
+                total += count;
+                if (total > MAX_BACKUP_BYTES) throw new IOException("Backup exceeds the size limit");
+                output.write(buffer, 0, count);
+            }
+            output.flush();
+        } catch (IOException | RuntimeException error) {
+            if (request == IMPORT_REQUEST) local.delete();
+            backdropSelected(null, 2);
+            return;
+        }
+        backdropSelected(local.getAbsolutePath(), 1);
     }
 
     private void importBackdrop(Uri uri) {

@@ -8,6 +8,7 @@ license = "GPL-3.0-or-later"
 crate-type = ["rlib", "cdylib"]
 
 [dependencies]
+base64 = "0.22"
 shogi-core-engine = { path = "../shogi-core-engine" }
 rusqlite = { version = "0.32", features = ["bundled"] }
 serde = { version = "1", features = ["derive"] }

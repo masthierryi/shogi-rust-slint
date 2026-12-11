@@ -1,6 +1,8 @@
 import { Theme } from "theme.slint";
 export global Appearance {
+    in-out property <bool> move-sound: true;
     in-out property <int> style: 0;
+    in-out property <int> piece-shape: 0;
     in-out property <color> board-color: #d6ac70;
     in-out property <color> normal-ink: #272018;
     in-out property <color> promoted-ink: #a02b25;
@@ -18,6 +20,7 @@ export global Appearance {
     in-out property <float> glass-blur: 11;
     in-out property <bool> adjusting-slider;
     in-out property <color> grid-color: #00000000;
+    in-out property <float> grid-opacity: 0.70;
     in-out property <color> board-border-color: #00000000;
     in-out property <color> piece-border-color: #00000000;
     out property <float> theme-luminance: luminance(Theme.page);

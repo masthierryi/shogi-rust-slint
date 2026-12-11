@@ -5,15 +5,19 @@ import { GameBoard, BoardCell } from "board.slint";
 component GlossaryEntry inherits VerticalLayout {
     in property <string> term;
     in property <string> definition;
-    spacing: 5px;
+    spacing: 8px;
+    padding-bottom: 10px;
     SectionTitle { text: root.term; color: Theme.accent; font-weight: 700; horizontal-alignment: left; }
     Note { text: root.definition; wrap: word-wrap; horizontal-alignment: left; }
 }
 component RuleCard inherits Panel {
     in property <string> title;
     in property <string> body;
-    SectionTitle { text: root.title; }
-    Note { text: root.body; }
+    VerticalLayout {
+        spacing: 10px;
+        SectionTitle { text: root.title; horizontal-alignment: left; wrap: word-wrap; }
+        Note { text: root.body; horizontal-alignment: left; wrap: word-wrap; }
+    }
 }
 export component Tutorial inherits Rectangle {
     in property <[BoardCell]> cells;

@@ -1,6 +1,6 @@
 use crate::{
     board_view::{self, HAND},
-    store::{rank_display, Puzzle, Store, CHALLENGE_TAB, LONG_MATE_TAB, MOVE_COUNTS, RULES},
+    store::{pattern_display_name, rank_display, Puzzle, Store, CHALLENGE_TAB, LONG_MATE_TAB, MOVE_COUNTS, RULES},
     AppWindow, PuzzlePattern,
 };
 use shogi_core_engine::{
@@ -21,7 +21,7 @@ enum Source {
     Board(u8),
     Hand(PieceKind),
 }
-#[derive(Clone, Copy, PartialEq)]
+#[derive(Clone, Copy, PartialEq, serde::Serialize, serde::Deserialize)]
 pub enum Mode {
     Mate,
     Challenge,
@@ -29,7 +29,7 @@ pub enum Mode {
     Computer,
     Local,
 }
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, serde::Serialize, serde::Deserialize)]
 pub enum ClockRule {
     Off,
     Fischer,
@@ -178,8 +178,60 @@ struct Snapshot {
     cursor: usize,
 }
 
+#[derive(serde::Serialize, serde::Deserialize)]
+struct SavedClock {
+    rule: ClockRule,
+    main: [Duration; 2],
+    elapsed: Duration,
+}
+
+impl SavedClock {
+    fn capture(clock: &Clock, now: Instant) -> Self {
+        Self { rule: clock.rule, main: clock.main, elapsed: clock.stopped.unwrap_or(now).saturating_duration_since(clock.turn) }
+    }
+
+    fn restore(self, now: Instant) -> Clock {
+        Clock { rule: self.rule, main: self.main, turn: now.checked_sub(self.elapsed).unwrap_or(now), stopped: None }
+    }
+}
+
+#[derive(serde::Serialize, serde::Deserialize)]
+pub struct ActiveSession {
+    mode: Mode,
+    initial_sfen: String,
+    sfen: String,
+    history: Vec<(String, SavedClock, usize)>,
+    puzzle_id: Option<i64>,
+    move_count: Option<usize>,
+    pattern_filter: Option<String>,
+    pool_key: Option<(usize, usize)>,
+    line: Vec<String>,
+    ply: usize,
+    hint_used: bool,
+    retried: bool,
+    human_is_gote: bool,
+    level: u8,
+    alternate: bool,
+    flipped: bool,
+    initial_flip: bool,
+    clock: SavedClock,
+    initial_clock: SavedClock,
+}
+
+impl ActiveSession {
+    fn label(&self) -> String {
+        match (self.mode, self.puzzle_id, self.move_count) {
+            (Mode::Mate, Some(id), Some(plies)) => format!("{plies}-Move Tsume #{id}"),
+            (Mode::Endgame, Some(id), _) => format!("Endgame #{id}"),
+            (Mode::Computer, _, _) => format!("Play vs AI • Move {}", self.history.len() + 1),
+            _ => format!("Local Match • Move {}", self.history.len() + 1),
+        }
+    }
+}
+
 pub struct Session {
     pub store: Option<Store>,
+    in_match: bool,
     mode: Mode,
     position: Position,
     initial: Position,
@@ -188,6 +240,8 @@ pub struct Session {
     pool_key: Option<(usize, usize)>,
     line_cursor: usize,
     retried: bool,
+    hint_used: bool,
+    move_sound: Option<Box<dyn Fn()>>,
     completed: bool,
     ended: bool,
     source: Option<Source>,
@@ -213,6 +267,7 @@ impl Session {
         let clock = Clock::new(ClockRule::Off, 0);
         Self {
             store,
+            in_match: false,
             mode: Mode::Local,
             position: p.clone(),
             initial: p,
@@ -221,6 +276,8 @@ impl Session {
             pool_key: None,
             line_cursor: 0,
             retried: false,
+            hint_used: false,
+            move_sound: None,
             completed: false,
             ended: false,
             source: None,
@@ -242,6 +299,7 @@ impl Session {
         }
     }
     pub fn home(&mut self, ui: &AppWindow) {
+        self.in_match = false;
         self.stop_challenge();
         self.challenge = None;
         self.worker.cancel();
@@ -261,6 +319,116 @@ impl Session {
         ui.set_confirm_home(false);
         ui.set_promote_choice(false);
         ui.set_screen(0);
+        self.refresh_continue(ui);
+    }
+
+    pub fn set_move_sound(&mut self, play: impl Fn() + 'static) {
+        self.move_sound = Some(Box::new(play));
+    }
+
+    pub fn refresh_continue(&self, ui: &AppWindow) {
+        let label = self.store.as_ref().and_then(Store::active_session).map(|active| active.label());
+        ui.set_continue_label(label.unwrap_or_default().into());
+        ui.set_continue_error("".into());
+    }
+
+    pub fn save_active(&self) {
+        if !self.in_match || self.mode == Mode::Challenge {
+            return;
+        }
+        let Some(store) = &self.store else { return };
+        let result = if self.completed || self.ended {
+            store.save_active(None)
+        } else {
+            let now = Instant::now();
+            let puzzle = self.puzzle();
+            let pattern_filter = self.pool_key.and_then(|(tab, index)| {
+                let plies = *MOVE_COUNTS.get(tab.checked_sub(1)?)?;
+                store.patterns(plies).ok()?.into_iter().nth(index.checked_sub(1)?).map(|(tag, _)| tag)
+            });
+            let active = ActiveSession {
+                mode: self.mode, initial_sfen: self.initial.to_sfen(), sfen: self.position.to_sfen(),
+                history: self.undo.iter().map(|entry| (entry.action.to_usi(), SavedClock::capture(&entry.clock, entry.clock.turn), entry.cursor)).collect(),
+                puzzle_id: puzzle.map(|p| p.id), move_count: puzzle.map(|p| p.plies), pattern_filter,
+                pool_key: self.pool_key, line: puzzle.map_or_else(Vec::new, |p| p.line.clone()),
+                ply: self.line_cursor, hint_used: self.hint_used, retried: self.retried,
+                human_is_gote: self.human == Color::Gote, level: self.level, alternate: self.alternate,
+                flipped: self.flipped, initial_flip: self.initial_flip,
+                clock: SavedClock::capture(&self.clock, now),
+                initial_clock: SavedClock::capture(&self.initial_clock, self.initial_clock.turn),
+            };
+            store.save_active(Some(&active))
+        };
+        if let Err(error) = result {
+            eprintln!("Could not save active session: {error}");
+        }
+    }
+
+    pub fn resume(&mut self, ui: &AppWindow) -> Result<(), String> {
+        let store = self.store.as_ref().ok_or("Offline storage is unavailable.")?;
+        let active = store.active_session().ok_or("No active session could be loaded.")?;
+        let initial = Position::from_sfen(&active.initial_sfen)?;
+        let mut position = initial.clone();
+        let now = Instant::now();
+        let mut undo = Vec::with_capacity(active.history.len());
+        for (word, clock, cursor) in active.history {
+            let action = position.parse_usi(&word)?;
+            undo.push(Snapshot { action, position: position.clone(), clock: clock.restore(now), cursor });
+            position.play(action)?;
+        }
+        if position.to_sfen() != active.sfen || active.mode == Mode::Challenge {
+            return Err("The saved position is invalid.".into());
+        }
+        let mut pool = Vec::new();
+        let mut pool_key = active.pool_key;
+        if matches!(active.mode, Mode::Mate | Mode::Endgame) {
+            let id = active.puzzle_id.ok_or("The saved puzzle ID is missing.")?;
+            let mut puzzle = store.puzzle_by_id(id).map_err(|_| "The saved puzzle is unavailable.")?;
+            if Some(puzzle.plies) != active.move_count || Position::from_sfen(&puzzle.sfen)?.to_sfen() != initial.to_sfen()
+                || active.ply > active.line.len() {
+                return Err("The saved puzzle position is invalid.".into());
+            }
+            if let (Some((tab, _)), Some(tag)) = (pool_key, &active.pattern_filter) {
+                let index = store.patterns(puzzle.plies).ok().and_then(|patterns|
+                    patterns.iter().position(|(candidate, _)| candidate == tag)).map_or(0, |i| i + 1);
+                pool_key = Some((tab, index));
+            }
+            puzzle.line = active.line;
+            pool.push(puzzle);
+            if let Some((tab, index)) = pool_key {
+                pool.extend(store.puzzles(tab, index).unwrap_or_default().into_iter().filter(|p| p.id != id));
+            }
+        }
+        self.worker.cancel();
+        self.thinking = false;
+        self.mode = active.mode;
+        self.in_match = true;
+        self.initial = initial;
+        self.position = position;
+        self.undo = undo;
+        self.clock = active.clock.restore(now);
+        self.initial_clock = active.initial_clock.restore(now);
+        self.puzzle_pool = pool;
+        self.puzzle_index = 0;
+        self.pool_key = pool_key;
+        self.line_cursor = active.ply;
+        self.hint_used = active.hint_used;
+        self.retried = active.retried;
+        self.human = if active.human_is_gote { Color::Gote } else { Color::Sente };
+        self.level = active.level.clamp(1, 9);
+        self.alternate = active.alternate;
+        self.flipped = active.flipped;
+        self.initial_flip = active.initial_flip;
+        self.completed = false;
+        self.ended = false;
+        self.challenge = None;
+        self.notice.clear();
+        self.clear_selection();
+        self.legal = self.position.legal_moves();
+        ui.set_screen(3);
+        self.schedule();
+        self.render(ui);
+        Ok(())
     }
     fn best(&self, ui: &AppWindow) {
         let best = self.store.as_ref().map_or(0, |db| db.challenge_best(0));
@@ -305,7 +473,7 @@ impl Session {
                         label: if tag == "Uncategorized" {
                             format!("Uncategorized {plies}-Move").into()
                         } else {
-                            tag.into()
+                            pattern_display_name(&tag).into()
                         },
                         detail: format!(
                             "{available} puzzles · {solved} solved · {accuracy} accuracy"
@@ -335,6 +503,7 @@ impl Session {
         } else {
             Mode::Local
         };
+        self.pool_key = None;
         self.human = if kind == 0 && side == 1 {
             Color::Gote
         } else {
@@ -406,6 +575,7 @@ impl Session {
         self.reset(ui);
     }
     fn reset(&mut self, ui: &AppWindow) {
+        self.in_match = true;
         self.worker.cancel();
         self.thinking = false;
         self.position = self.initial.clone();
@@ -415,6 +585,7 @@ impl Session {
         self.undo.clear();
         self.line_cursor = 0;
         self.retried = false;
+        self.hint_used = false;
         self.completed = false;
         self.ended = false;
         self.notice.clear();
@@ -534,6 +705,9 @@ impl Session {
         }
     }
     fn penalty(&mut self, result: &str) {
+        if result == "hint" {
+            self.hint_used = true;
+        }
         if let Some(rush) = &mut self.challenge {
             rush.streak = 0;
             if result == "loss" && rush.active_attempt {
@@ -658,6 +832,9 @@ impl Session {
         };
         if self.position.play(action).is_err() {
             return;
+        }
+        if let Some(play) = &self.move_sound {
+            play();
         }
         self.worker.cancel();
         self.undo.push(snapshot);
@@ -873,7 +1050,7 @@ impl Session {
         }
     }
     pub fn tick(&mut self, ui: &AppWindow, now: Instant) {
-        if ui.get_screen() != 3 && ui.get_screen() != 5 {
+        if !self.in_match || (ui.get_screen() != 3 && ui.get_screen() != 5) {
             return;
         }
         let was_ended = self.ended;
@@ -907,6 +1084,7 @@ impl Session {
             refresh = true;
         }
         if refresh {
+            self.save_active();
             self.render(ui)
         } else {
             self.render_time(ui, now)
@@ -1017,7 +1195,7 @@ impl Session {
                     if self.mode == Mode::Endgame {
                         "Convert the winning position".into()
                     } else {
-                        format!("Mate in {} · {}", p.plies, p.pattern)
+                        format!("Mate in {} · {}", p.plies, pattern_display_name(&p.pattern))
                     }
                 })
                 .into(),

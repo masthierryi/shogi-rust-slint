@@ -1,8 +1,10 @@
 mod backdrop;
+mod backup;
 mod board_view;
 mod picker;
 mod preferences;
 mod session;
+mod sound;
 mod store;
 
 use session::Session;
@@ -54,11 +56,16 @@ fn launch(
     #[cfg(target_os = "android")] app: slint::android::AndroidApp,
 ) -> Result<(), slint::PlatformError> {
     let ui = AppWindow::new()?;
+    let sound = data.as_deref().and_then(|dir| sound::player(
+        dir,
+        #[cfg(target_os = "android")]
+        app.clone(),
+    ));
     let preferences = Rc::new(RefCell::new(preferences::Preferences::open(
         &ui,
         data.clone(),
     )));
-    let store = data.and_then(|path| match Store::open(&path) {
+    let store = data.as_ref().and_then(|path| match Store::open(path) {
         Ok(store) => Some(store),
         Err(error) => {
             eprintln!("Could not open offline storage: {error}");
@@ -66,6 +73,14 @@ fn launch(
         }
     });
     let state = Rc::new(RefCell::new(Session::new(store)));
+    if let Some(sound) = sound {
+        let weak = ui.as_weak();
+        state.borrow_mut().set_move_sound(move || {
+            if weak.upgrade().is_some_and(|ui| ui.global::<Appearance>().get_move_sound()) {
+                let _ = sound.try_send(());
+            }
+        });
+    }
     state.borrow_mut().home(&ui);
     if state.borrow().store.is_none() {
         ui.set_status("Offline puzzle storage is unavailable.".into());
@@ -83,7 +98,18 @@ fn launch(
             });
         }};
     }
-    event!(on_go_home, |state, ui| state.home(&ui));
+    event!(on_go_home, |state, ui| {
+        if ui.get_screen() == 3 {
+            state.save_active();
+        }
+        state.home(&ui);
+    });
+    event!(on_resume_session, |state, ui| {
+        if let Err(error) = state.resume(&ui) {
+            eprintln!("Could not resume the session: {error}");
+            ui.set_continue_error("The saved activity could not be resumed.".into());
+        }
+    });
     event!(on_challenge_mode_changed, |state, ui, mode| state
         .challenge_best(&ui, mode));
     #[cfg(not(target_os = "android"))]
@@ -93,9 +119,13 @@ fn launch(
     #[cfg(target_os = "android")]
     {
         let app = app.clone();
+        ui.window().on_close_requested(|| {
+            queue_android_back();
+            slint::CloseRequestResponse::KeepWindowShown
+        });
         ui.on_exit_requested(move || {
-            if let Err(error) = finish_android(&app) {
-                eprintln!("Could not close the Android activity: {error}");
+            if let Err(error) = minimize_android(&app) {
+                eprintln!("Could not minimize the Android activity: {error}");
             }
         });
     }
@@ -105,24 +135,34 @@ fn launch(
         tab.max(0) as usize,
         index.max(0) as usize
     ));
-    event!(on_start_puzzle, |state, ui, tab, index| state
-        .start_puzzles(&ui, tab.max(0) as usize, index.max(0) as usize));
+    event!(on_start_puzzle, |state, ui, tab, index| {
+        state.start_puzzles(&ui, tab.max(0) as usize, index.max(0) as usize);
+        state.save_active();
+    });
     event!(on_start_game, |state,
                            ui,
                            kind,
                            side,
                            level,
                            clock,
-                           minutes| state
-        .start_game(&ui, kind, side, level, clock, minutes));
-    event!(on_play_square, |state, ui, square| state
-        .square(&ui, square));
+                           minutes| {
+        state.start_game(&ui, kind, side, level, clock, minutes);
+        state.save_active();
+    });
+    event!(on_play_square, |state, ui, square| {
+        state.square(&ui, square);
+        state.save_active();
+    });
     event!(on_select_hand, |state, ui, top, kind| state
         .hand(&ui, top, kind));
-    event!(on_choose_promotion, |state, ui, choice| state
-        .promotion(&ui, choice));
-    event!(on_game_action, |state, ui, action| state
-        .action(&ui, action));
+    event!(on_choose_promotion, |state, ui, choice| {
+        state.promotion(&ui, choice);
+        state.save_active();
+    });
+    event!(on_game_action, |state, ui, action| {
+        state.action(&ui, action);
+        state.save_active();
+    });
 
     let weak = ui.as_weak();
     ui.on_preview(move |kind, promote, square| {
@@ -144,8 +184,19 @@ fn launch(
 
     let (selected, selections) = mpsc::channel();
     let picking = Rc::new(Cell::new(false));
+    let backups = backup::BackupFlow::connect(
+        &ui, state.clone(), preferences.clone(), picking.clone(),
+        #[cfg(target_os = "android")]
+        data,
+        #[cfg(target_os = "android")]
+        app.clone(),
+    );
     let busy = picking.clone();
+    let weak = ui.as_weak();
     ui.global::<Appearance>().on_choose_image(move || {
+        if weak.upgrade().is_some_and(|ui| ui.global::<BackupControls>().get_busy()) {
+            return;
+        }
         if !busy.replace(true) {
             #[cfg(not(target_os = "android"))]
             picker::open(selected.clone());
@@ -186,6 +237,7 @@ fn launch(
     let timer = Timer::default();
     let weak = ui.as_weak();
     let runtime_preferences = preferences.clone();
+    let runtime_state = state.clone();
     let blur = RefCell::new(backdrop::BlurCache::new());
     timer.start(TimerMode::Repeated, Duration::from_millis(90), move || {
         if ticks.try_recv().is_ok() {
@@ -210,7 +262,8 @@ fn launch(
                     ui.get_backdrop_width(),
                     ui.get_backdrop_height(),
                 );
-                state.borrow_mut().tick(&ui, Instant::now());
+                runtime_state.borrow_mut().tick(&ui, Instant::now());
+                backups.poll(&ui);
                 if let Ok(selection) = selections.try_recv() {
                     picking.set(false);
                     runtime_preferences.borrow_mut().selection(&ui, selection);
@@ -220,6 +273,9 @@ fn launch(
         }
     });
     let result = ui.run();
+    if ui.get_screen() == 3 {
+        state.borrow().save_active();
+    }
     preferences.borrow_mut().save_with_feedback(&ui);
     result
 }
@@ -233,15 +289,23 @@ pub extern "system" fn Java_org_shogirust_app_ShogiActivity_backRequested(
     _env: jni::JNIEnv<'_>,
     _class: jni::objects::JClass<'_>,
 ) {
+    queue_android_back();
+}
+
+#[cfg(target_os = "android")]
+fn queue_android_back() {
     ANDROID_BACK.store(true, std::sync::atomic::Ordering::Release);
 }
 
 #[cfg(target_os = "android")]
-fn finish_android(app: &slint::android::AndroidApp) -> jni::errors::Result<()> {
+fn minimize_android(app: &slint::android::AndroidApp) -> jni::errors::Result<()> {
     // NativeActivity owns the VM and global activity reference while the app runs.
     let vm = unsafe { jni::JavaVM::from_raw(app.vm_as_ptr().cast()) }?;
     let mut env = vm.attach_current_thread()?;
     let activity = unsafe { jni::objects::JObject::from_raw(app.activity_as_ptr().cast()) };
-    env.call_method(&activity, "finishFromRust", "()V", &[])?;
-    Ok(())
+    let result = env.call_method(&activity, "minimizeFromRust", "()V", &[]);
+    if env.exception_check()? {
+        env.exception_clear()?;
+    }
+    result.map(|_| ())
 }

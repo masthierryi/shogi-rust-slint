@@ -64,8 +64,8 @@ export component GameBoard inherits Rectangle {
             x: round((mod(i, 9) * root.cell-size) / 1px) * 1px; y: round((floor(i / 9) * root.cell-height) / 1px) * 1px;
             width: root.cell-size; height: root.cell-height;
             background: cell.selected ? #d8ef90b0 : cell.square == root.last-from || cell.square == root.last-to ? #fff3a082 : #00000000;
-            Rectangle { x: round((parent.width - 1px) / 1px) * 1px; width: 1px; background: Appearance.grid-ink; }
-            Rectangle { y: round((parent.height - 1px) / 1px) * 1px; height: 1px; background: Appearance.grid-ink; }
+            Rectangle { x: parent.width - self.width / 2; width: mod(i, 9) == 2 || mod(i, 9) == 5 ? 2px : 1px; background: Appearance.grid-ink.with-alpha(Appearance.grid-opacity); }
+            Rectangle { y: parent.height - self.height / 2; height: floor(i / 9) == 2 || floor(i / 9) == 5 ? 2px : 1px; background: Appearance.grid-ink.with-alpha(Appearance.grid-opacity); }
             accessible-role: button; accessible-label: cell.description;
             accessible-action-default => { root.square-pressed(cell.square); }
             if cell.face.kind >= 0 : PieceTile {
@@ -90,21 +90,23 @@ export component GameBoard inherits Rectangle {
             }
             TouchArea { mouse-cursor: pointer; clicked => { root.square-pressed(cell.square); } }
         }
-        Rectangle { x: 0px; width: 1px; background: Appearance.grid-ink; }
-        Rectangle { y: 0px; height: 1px; background: Appearance.grid-ink; }
+        Rectangle { x: 0px; width: 1px; background: Appearance.grid-ink.with-alpha(Appearance.grid-opacity); }
+        Rectangle { y: 0px; height: 1px; background: Appearance.grid-ink.with-alpha(Appearance.grid-opacity); }
         for star[i] in 4 : Rectangle {
-            width: 4px; height: 4px; border-radius: 2px; background: Appearance.grid-ink;
-            x: round(((mod(i, 2) == 0 ? 3 : 6) * root.cell-size - 2px) / 1px) * 1px;
-            y: round(((i < 2 ? 3 : 6) * root.cell-height - 2px) / 1px) * 1px;
+            width: 7px; height: 7px; border-radius: 3.5px; background: Appearance.grid-ink.with-alpha(Appearance.grid-opacity);
+            x: (mod(i, 2) == 0 ? 3 : 6) * root.cell-size - 3.5px;
+            y: (i < 2 ? 3 : 6) * root.cell-height - 3.5px;
         }
-        Rectangle { border-width: 2px; border-color: Appearance.board-rim; }
+        Rectangle { border-width: 2px; border-color: Appearance.grid-ink.with-alpha(Appearance.grid-opacity); }
     }
-    for i in 9 : Rectangle {
-        x: field.x + field.width + 4px; y: field.y + i * root.cell-height;
-        width: max(0px, parent.width - self.x); height: root.cell-height;
+    Rectangle {
+        x: field.x + field.width + 4px; y: field.y; width: 16px; height: field.height;
         background: transparent;
-        Label { width: parent.width; height: parent.height; horizontal-alignment: center;
-            text: root.flipped ? 9 - i : i + 1; font-size: 11px; font-weight: 600; color: Theme.muted; }
+        for i in 9 : Label {
+            y: i * root.cell-height; width: parent.width; height: root.cell-height;
+            horizontal-alignment: center; vertical-alignment: center;
+            text: root.flipped ? 9 - i : i + 1; font-size: 11px; font-weight: 600; color: Theme.muted;
+        }
     }
     for index in 9 : Rectangle {
         x: field.x + index * root.cell-size; y: field.y - root.file-strip-height;

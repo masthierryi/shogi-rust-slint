@@ -7,6 +7,22 @@ pub enum Selection {
 }
 
 #[cfg(not(target_os = "android"))]
+pub fn backup(export: bool, sender: Sender<Selection>) {
+    let fallback = sender.clone();
+    if slint::spawn_local(async move {
+        let dialog = rfd::AsyncFileDialog::new().add_filter("Shogi save", &["json"]);
+        let result = if export {
+            dialog.set_title("Export Save").set_file_name("shogi-save.json").save_file().await
+        } else {
+            dialog.set_title("Import Save").pick_file().await
+        };
+        let _ = sender.send(result.map_or(Selection::Cancelled, |file| Selection::File(file.path().into())));
+    }).is_err() {
+        let _ = fallback.send(Selection::Failed);
+    }
+}
+
+#[cfg(not(target_os = "android"))]
 pub fn open(sender: Sender<Selection>) {
     let fallback = sender.clone();
     if slint::spawn_local(async move {
@@ -40,6 +56,14 @@ mod android {
     static RESULT: Mutex<Option<Sender<Selection>>> = Mutex::new(None);
 
     pub fn open(app: &AndroidApp, sender: Sender<Selection>) {
+        request(app, sender, "chooseBackdrop");
+    }
+
+    pub fn backup(app: &AndroidApp, export: bool, sender: Sender<Selection>) {
+        request(app, sender, if export { "exportBackup" } else { "importBackup" });
+    }
+
+    fn request(app: &AndroidApp, sender: Sender<Selection>, method: &str) {
         let Ok(mut result) = RESULT.lock() else {
             let _ = sender.send(Selection::Failed);
             return;
@@ -47,17 +71,17 @@ mod android {
         *result = Some(sender);
         // Release the lock before calling Java, which can return a failure synchronously.
         drop(result);
-        if open_activity(app).is_err() {
+        if call_activity(app, method).is_err() {
             send(Selection::Failed);
         }
     }
 
-    fn open_activity(app: &AndroidApp) -> jni::errors::Result<()> {
+    pub fn call_activity(app: &AndroidApp, method: &str) -> jni::errors::Result<()> {
         // The VM and the borrowed global Activity reference are valid while AndroidApp is live.
         let vm = unsafe { JavaVM::from_raw(app.vm_as_ptr().cast()) }?;
         let mut env = vm.attach_current_thread()?;
         let activity = unsafe { JObject::from_raw(app.activity_as_ptr().cast()) };
-        let result = env.call_method(&activity, "chooseBackdrop", "()V", &[]);
+        let result = env.call_method(&activity, method, "()V", &[]);
         if env.exception_check()? {
             env.exception_clear()?;
         }
@@ -90,4 +114,4 @@ mod android {
 }
 
 #[cfg(target_os = "android")]
-pub use android::open;
+pub use android::{backup, call_activity, open};

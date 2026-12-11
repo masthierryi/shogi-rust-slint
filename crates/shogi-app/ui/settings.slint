@@ -5,6 +5,13 @@ import { Theme, Label, SectionTitle, Note, Action, Panel, Caption } from "theme.
 import { Appearance, BoardSurface } from "appearance.slint";
 import { PieceTile } from "pieces.slint";
 
+export global BackupControls {
+    in-out property <int> dialog;
+    in-out property <string> status;
+    in-out property <bool> busy;
+    callback requested(int);
+}
+
 component SettingsSlider inherits Rectangle {
     in property <float> minimum;
     in property <float> maximum: 100;
@@ -125,7 +132,7 @@ component MaterialPreview inherits Panel {
             for i in 3 : Rectangle { x: 0px; y: round((i * 39px) / 1px) * 1px; height: 1px; width: 108px; background: Appearance.grid-ink; }
             Rectangle { x: 107px; y: 0px; width: 1px; height: 117px; background: Appearance.grid-ink; }
             Rectangle { x: 0px; y: 116px; height: 1px; width: 108px; background: Appearance.grid-ink; }
-            Rectangle { border-width: 2px; border-color: Appearance.board-rim; }
+            Rectangle { border-width: 2px; border-color: Appearance.grid-ink; }
             PieceTile { x: 39px; y: 3px; width: 30px; height: 33px;
                 face: { kind: 0, glyph-index: 0, single: "歩", upper: "歩", lower: "兵", letter: "P", directions: [true], promoted: false, reversed: false }; }
             PieceTile { x: 39px; y: 81px; width: 30px; height: 33px;
@@ -199,15 +206,14 @@ export component SettingsPanel inherits PageScroll {
         }
         Caption { text: "Piece symbols"; }
         ChoiceBox { min-height: 44px; model: ["Single Kanji", "Formal", "Cursive", "International", "Animals"]; current-index <=> Appearance.style; }
+        Caption { text: "Piece Shape"; }
+        ChoiceBox { min-height: 44px; model: ["Traditional", "Squircle", "Circle", "Mahjong", "None"]; current-index <=> Appearance.piece-shape; }
         if Appearance.style == 2 : Caption { text: "Ryoko glyphs by nexxogen · CC BY-SA 4.0"; }
     }
     MaterialEditor {
         base <=> Appearance.board-color; texture <=> Appearance.board-texture;
         opacity-value <=> Appearance.board-opacity;
     }
-    CustomOutline { label: "Board Grid Color"; value <=> Appearance.grid-color; }
-    CustomOutline { label: "Board Outer Border Color"; value <=> Appearance.board-border-color; }
-    CustomOutline { label: "Piece Border Color"; value <=> Appearance.piece-border-color; }
     MaterialEditor {
         pieces: true; base <=> Appearance.piece-color; texture <=> Appearance.piece-texture;
         opacity-value <=> Appearance.piece-opacity; dim <=> Appearance.piece-dim;
@@ -219,6 +225,31 @@ export component SettingsPanel inherits PageScroll {
     Panel {
         SectionTitle { text: "Promoted Piece Text Color"; }
         ColorControls { base <=> Appearance.promoted-ink; }
+    }
+    CustomOutline { label: "Grid & Border Color"; value <=> Appearance.grid-color; }
+    Panel {
+        Caption { text: "Grid & Border Opacity"; }
+        HorizontalLayout {
+            spacing: 8px;
+            SettingsSlider { minimum: 0; maximum: 1; step: 0.01; value: Appearance.grid-opacity; changed(value) => { Appearance.grid-opacity = value; } }
+            Label { width: 42px; text: round(Appearance.grid-opacity * 100) + "%"; horizontal-alignment: right; }
+        }
+    }
+    CustomOutline { label: "Piece Border Color"; value <=> Appearance.piece-border-color; }
+    Panel {
+        SectionTitle { text: "Move Sound"; }
+        HorizontalLayout {
+            spacing: 8px;
+            Action { text: "On"; active: Appearance.move-sound; clicked => { Appearance.move-sound = true; } }
+            Action { text: "Off"; active: !Appearance.move-sound; clicked => { Appearance.move-sound = false; } }
+        }
+    }
+    Panel {
+        SectionTitle { text: "Data & Backup"; }
+        Action { text: "Export Save"; enabled: !BackupControls.busy; clicked => { BackupControls.requested(1); } }
+        Action { text: "Import Save"; enabled: !BackupControls.busy; clicked => { BackupControls.requested(2); } }
+        Action { text: "Reset Progress"; enabled: !BackupControls.busy; clicked => { BackupControls.requested(3); } }
+        if BackupControls.status != "" : Note { text: BackupControls.status; wrap: word-wrap; }
     }
     Panel {
     SectionTitle { text: "Backdrop image"; }

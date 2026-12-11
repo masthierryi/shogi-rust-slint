@@ -18,12 +18,19 @@ export component PieceTile inherits Rectangle {
     in property <bool> selected;
     private property <color> base: Appearance.piece-color;
     private property <int> finish: Appearance.piece-texture;
+    private property <int> shape: Appearance.piece-shape;
     private property <color> lettering: root.face.promoted ? Appearance.promoted-ink : Appearance.normal-ink;
-    if root.finish == 3 : Image {
+    private property <brush> piece-fill: root.finish == 0 ? root.base :
+        root.finish == 1 ? @linear-gradient(79deg, root.base.darker(0.16), root.base.brighter(0.17) 23%, root.base 44%, root.base.darker(0.07) 46%, root.base.brighter(0.14) 76%, root.base) :
+        root.finish == 2 ? @linear-gradient(180deg, root.base.darker(0.13), root.base.brighter(0.25) 27%, root.base 55%, root.base.brighter(0.18) 79%, root.base) :
+        root.finish == 3 ? @linear-gradient(145deg, #ffffff.with-alpha(Appearance.piece-opacity * 0.88), #eeeeee.with-alpha(Appearance.piece-opacity * 0.61) 41%, #ffffff.with-alpha(Appearance.piece-opacity * 0.75) 73%, #eeeeee.with-alpha(Appearance.piece-opacity * 0.86)) :
+        root.base.darker(Appearance.piece-dim).with-alpha(Appearance.piece-opacity);
+    private property <color> piece-border: root.selected ? #185e4d : Appearance.piece-rim;
+    if root.finish == 3 && root.shape != 4 : Image {
         width: root.width; height: root.height; image-fit: fill;
         source: root.face.reversed ? Appearance.piece-glass-reversed : Appearance.piece-glass;
     }
-    Path {
+    if root.shape == 0 : Path {
         width: parent.width; height: parent.height;
         viewbox-width: 100; viewbox-height: 112;
         MoveTo { x: 50; y: root.face.reversed ? 109 : 3; }
@@ -32,20 +39,28 @@ export component PieceTile inherits Rectangle {
         LineTo { x: root.face.reversed ? 96 : 4; y: root.face.reversed ? 5 : 107; }
         LineTo { x: root.face.reversed ? 85 : 15; y: root.face.reversed ? 95 : 17; }
         Close { }
-        fill: root.finish == 0 ? root.base :
-              root.finish == 1 ? @linear-gradient(79deg, root.base.darker(0.16), root.base.brighter(0.17) 23%, root.base 44%, root.base.darker(0.07) 46%, root.base.brighter(0.14) 76%, root.base) :
-              root.finish == 2 ? @linear-gradient(180deg, root.base.darker(0.13), root.base.brighter(0.25) 27%, root.base 55%, root.base.brighter(0.18) 79%, root.base) :
-              root.finish == 3 ? @linear-gradient(145deg, #ffffff.with-alpha(Appearance.piece-opacity * 0.88), #eeeeee.with-alpha(Appearance.piece-opacity * 0.61) 41%, #ffffff.with-alpha(Appearance.piece-opacity * 0.75) 73%, #eeeeee.with-alpha(Appearance.piece-opacity * 0.86)) :
-              root.base.darker(Appearance.piece-dim).with-alpha(Appearance.piece-opacity);
-        stroke: Appearance.piece-border-color.alpha != 0 ? Appearance.piece-rim : root.selected ? #185e4d : Appearance.piece-rim;
+        fill: root.piece-fill;
+        stroke: root.piece-border;
         stroke-width: round((root.selected ? 2px : 1px) / 1px) * 1px;
     }
-    if root.finish == 1 : KayaGrain {
+    if root.shape == 1 || root.shape == 2 || root.shape == 3 : Rectangle {
+        width: round(root.width * (root.shape == 3 ? 0.74 : 0.84) / 1px) * 1px;
+        height: round(root.height * (root.shape == 3 ? 0.88 : 0.84) / 1px) * 1px;
+        x: round((root.width - self.width) / 2px) * 1px;
+        y: round((root.height - self.height) / 2px) * 1px;
+        border-radius: root.shape == 1 ? self.width * 0.26 : root.shape == 2 ? self.width / 2 : 5px;
+        background: root.piece-fill; border-width: root.selected ? 2px : 1px; border-color: root.piece-border;
+        if root.shape == 3 : Rectangle {
+            y: parent.height - 3px; height: 2px; x: 5px; width: parent.width - 10px;
+            border-radius: 1px; background: root.base.darker(0.25);
+        }
+    }
+    if root.finish == 1 && root.shape == 0 : KayaGrain {
         x: round(root.width * 0.20 / 1px) * 1px; width: round(root.width * 0.61 / 1px) * 1px;
         y: round(root.height * (root.face.reversed ? 0.09 : 0.24) / 1px) * 1px;
         height: round(root.height * 0.65 / 1px) * 1px; base: root.base; opacity: 0.50;
     }
-    if root.finish == 2 : Rectangle {
+    if root.finish == 2 && root.shape == 0 : Rectangle {
         x: round(root.width * 0.20 / 1px) * 1px;
         y: round(root.height * (root.face.reversed ? 0.12 : 0.30) / 1px) * 1px;
         width: round(root.width * 0.60 / 1px) * 1px; height: round(root.height * 0.55 / 1px) * 1px;
@@ -54,15 +69,15 @@ export component PieceTile inherits Rectangle {
             background: mod(i, 3) == 0 ? #ffffff0f : #00000009;
         }
     }
-    if root.finish == 3 : Path {
+    if root.finish == 3 && root.shape == 0 : Path {
         viewbox-width: 100; viewbox-height: 112;
         commands: root.face.reversed ? "M 9 10 L 91 10 L 80 92 L 50 103 L 20 92 Z" :
             "M 50 9 L 80 20 L 91 102 L 9 102 L 20 20 Z";
         stroke: #ffffff9c; stroke-width: 1px; fill: #00000000;
     }
     if Appearance.style == 2 && root.face.glyph-index >= 0 : Image {
-        width: round(root.width * 1.10 / 1px) * 1px;
-        height: round(root.height * 1.10 / 1px) * 1px;
+        width: round(root.width * (root.shape == 4 ? 1.23 : 1.10) / 1px) * 1px;
+        height: round(root.height * (root.shape == 4 ? 1.23 : 1.10) / 1px) * 1px;
         x: round((root.width - self.width) / 2px) * 1px;
         y: round((root.height - self.height) / 2px) * 1px;
         rotation-angle: root.face.reversed ? 180deg : 0deg;
@@ -79,7 +94,7 @@ export component PieceTile inherits Rectangle {
         rotation-origin-y: round((self.height / 2) / 1px) * 1px;
         text: Appearance.style == 3 ? root.face.letter : root.face.single;
         font-family: Appearance.style == 3 ? "" : "Noto Serif JP ExtraLight";
-        font-size: round(max(7px, root.height * (Appearance.style == 3 ? 0.51 : 0.62)) / 1px) * 1px;
+        font-size: round(max(7px, root.height * (Appearance.style == 3 ? 0.51 : 0.62) * (root.shape == 4 ? 1.12 : 1.0)) / 1px) * 1px;
         color: root.lettering;
         stroke: root.lettering; stroke-width: Appearance.style == 3 ? 0px : 1px; stroke-style: center;
         horizontal-alignment: center; vertical-alignment: center;
@@ -92,7 +107,7 @@ export component PieceTile inherits Rectangle {
         rotation-origin-y: round((self.height / 2) / 1px) * 1px;
         text: root.face.upper;
         font-family: "Noto Serif JP ExtraLight";
-        font-size: round(max(7px, root.height * 0.43) / 1px) * 1px;
+        font-size: round(max(7px, root.height * 0.43 * (root.shape == 4 ? 1.12 : 1.0)) / 1px) * 1px;
         color: root.lettering; font-weight: 650;
         horizontal-alignment: center; vertical-alignment: center;
     }
@@ -104,7 +119,7 @@ export component PieceTile inherits Rectangle {
         rotation-origin-y: round((self.height / 2) / 1px) * 1px;
         text: root.face.lower;
         font-family: "Noto Serif JP ExtraLight";
-        font-size: round(max(7px, root.height * 0.43) / 1px) * 1px;
+        font-size: round(max(7px, root.height * 0.43 * (root.shape == 4 ? 1.12 : 1.0)) / 1px) * 1px;
         color: root.lettering; font-weight: 650;
         horizontal-alignment: center; vertical-alignment: center;
     }
@@ -119,7 +134,7 @@ export component PieceTile inherits Rectangle {
         }
     }
     if Appearance.style == 4 : art := Rectangle {
-        width: round((parent.width * 0.77) / 1px) * 1px; height: round((parent.height * 0.77) / 1px) * 1px;
+        width: round((parent.width * (root.shape == 4 ? 0.86 : 0.77)) / 1px) * 1px; height: round((parent.height * (root.shape == 4 ? 0.86 : 0.77)) / 1px) * 1px;
         x: round(((parent.width - self.width) / 2) / 1px) * 1px;
         y: round(((parent.height - self.height) / 2 + (root.face.reversed ? -2px : 2px)) / 1px) * 1px;
         property <int> animal: root.face.kind == 0 && root.face.promoted ? 8 : root.face.kind;
