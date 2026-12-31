@@ -329,9 +329,9 @@ export component AppWindow inherits Window {
         return reject;
     }
 
-    if root.screen == 3 && Appearance.board-texture == 3 : Image {
+    if root.screen == 3 && Appearance.has-backdrop && !Appearance.board-only-backdrop : Image {
         x: 0px; y: 0px; width: root.width; height: root.height;
-        source: Appearance.glass-backdrop;
+        source: Appearance.backdrop;
         image-fit: cover;
     }
 
@@ -568,7 +568,7 @@ export component AppWindow inherits Window {
         Rectangle {
             vertical-stretch: 1;
             GameBoard {
-                show-local-backdrop: false;
+                show-local-backdrop: Appearance.board-only-backdrop;
                 width: min(root.width, parent.width + 2 * Theme.pad-md);
                 x: (parent.width - self.width) / 2;
                 height: parent.height;

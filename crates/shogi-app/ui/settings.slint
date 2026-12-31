@@ -276,7 +276,8 @@ export component SettingsPanel inherits PageScroll {
     }
     Panel {
     SectionTitle { text: "Backdrop image"; }
-    Note { text: "Used by the Glass material."; }
+    Note { text: "Board only uses the Glass material."; }
+    ChoiceBox { model: ["Full background", "Board only"]; current-index: Appearance.board-only-backdrop ? 1 : 0; selected => { Appearance.board-only-backdrop = self.current-index == 1; } }
     HorizontalLayout {
         spacing: 6px;
         Action { text: "Load Image"; primary: true; clicked => { Appearance.choose-image(); } }

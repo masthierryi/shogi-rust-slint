@@ -39,6 +39,7 @@ pub(crate) struct Settings {
     blur_intensity: Option<f32>,
     glass_blur: Option<f32>,
     backdrop: bool,
+    board_only_backdrop: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     backdrop_path: Option<String>,
     move_sound: bool,
@@ -72,6 +73,7 @@ impl Default for Settings {
             blur_intensity: None,
             glass_blur: None,
             backdrop: false,
+            board_only_backdrop: false,
             backdrop_path: None,
             move_sound: true,
             sound_preset: 0,
@@ -108,6 +110,7 @@ impl Settings {
             blur_intensity: None,
             glass_blur: Some(appearance.get_glass_blur()),
             backdrop: appearance.get_backdrop().size().width != 0,
+            board_only_backdrop: appearance.get_board_only_backdrop(),
             backdrop_path: None,
             move_sound: appearance.get_move_sound(),
             sound_preset: appearance.get_sound_preset(),
@@ -133,6 +136,7 @@ impl Settings {
             self.style.clamp(0, 4)
         };
         appearance.set_style(style);
+        appearance.set_board_only_backdrop(self.board_only_backdrop);
         appearance.set_move_sound(self.move_sound);
         appearance.set_sound_preset(self.sound_preset.clamp(0, 3));
         appearance.set_sound_volume(self.sound_volume.clamp(0.0, 1.0));
@@ -236,6 +240,7 @@ impl Preferences {
         self.write_settings(&settings)?;
         settings.apply(ui);
         let appearance = ui.global::<Appearance>();
+        appearance.set_has_backdrop(image.size().width != 0);
         appearance.set_backdrop(image);
         appearance.set_backdrop_version(appearance.get_backdrop_version().wrapping_add(1));
         self.saved = settings;
@@ -256,7 +261,8 @@ impl Preferences {
                 read_image(&dir.join(filename)).ok().map(|(_, image)| image)
             });
             if let Some(image) = image {
-                appearance.set_backdrop(image);
+                appearance.set_has_backdrop(image.size().width != 0);
+        appearance.set_backdrop(image);
                 appearance.set_backdrop_version(appearance.get_backdrop_version().wrapping_add(1));
             } else {
                 appearance.set_image_status("The saved backdrop could not be opened.".into());
@@ -319,7 +325,8 @@ impl Preferences {
                     appearance.set_image_status("The backdrop could not be saved.".into());
                     return;
                 }
-                appearance.set_backdrop(image);
+                appearance.set_has_backdrop(image.size().width != 0);
+        appearance.set_backdrop(image);
                 appearance.set_backdrop_version(appearance.get_backdrop_version().wrapping_add(1));
                 if appearance.get_board_texture() < 3 {
                     appearance.set_board_texture(3);
@@ -369,6 +376,7 @@ impl Preferences {
             return;
         }
         self.saved = current;
+        appearance.set_has_backdrop(image.size().width != 0);
         appearance.set_backdrop(image);
         appearance.set_backdrop_version(appearance.get_backdrop_version().wrapping_add(1));
         appearance.set_board_texture(3);

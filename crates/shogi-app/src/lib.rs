@@ -214,6 +214,7 @@ fn launch(
     ui.global::<Appearance>().on_clear_image(move || {
         if let Some(ui) = weak.upgrade() {
             let appearance = ui.global::<Appearance>();
+            appearance.set_has_backdrop(false);
             appearance.set_backdrop(Image::default());
             appearance.set_backdrop_version(appearance.get_backdrop_version().wrapping_add(1));
             appearance.set_image_status("".into());
