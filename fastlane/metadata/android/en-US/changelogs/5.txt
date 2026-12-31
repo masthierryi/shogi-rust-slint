@@ -1,0 +1,1 @@
+Add backdrop placement, local player orientation, adaptive dots, clearer checkmate alerts and an optional screen wake setting.

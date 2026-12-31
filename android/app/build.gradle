@@ -25,13 +25,26 @@ android {
         applicationId 'io.github.thierry.shogirust'
         minSdk api
         targetSdk 35
-        versionCode 3
-        versionName '0.1.2'
+        versionCode 5
+        versionName '0.1.5'
         ndk { abiFilters.addAll(androidTargets.keySet()) }
     }
 
+    def releaseStore = System.getenv("SHOGI_KEYSTORE_PATH")
+    signingConfigs {
+        if (releaseStore) {
+            distribution {
+                storeFile file(releaseStore)
+                storePassword System.getenv("SHOGI_KEYSTORE_PASSWORD")
+                keyAlias System.getenv("SHOGI_KEY_ALIAS")
+                keyPassword System.getenv("SHOGI_KEY_PASSWORD")
+            }
+        }
+    }
     buildTypes {
-        release { signingConfig = fdroid ? null : signingConfigs.debug }
+        release {
+            signingConfig = fdroid ? null : (releaseStore ? signingConfigs.distribution : signingConfigs.debug)
+        }
     }
     packaging {
         jniLibs { useLegacyPackaging = true }

@@ -55,7 +55,7 @@ Original application code is licensed under GPL-3.0-or-later. See [LICENSE](LICE
 
 ## Android distribution
 
-GitHub Releases provides the signed preview APK for ARM64 and ARMv7. Install it as a fresh app if no compatible installation exists. Android requires the same signing certificate for an in-place update. GitHub runner debug certificates can differ between builds, and the F-Droid distribution uses a separate signing key. Device developer-verification policies can also apply, including in Brazil.
+GitHub Releases provides a signed APK for ARM64 and ARMv7 and an unsigned F-Droid build. Release tags beginning with `v` publish after both builds pass. The GitHub APK uses the repository signing secrets `KEYSTORE_BASE64`, `KEYSTORE_PASSWORD`, `KEY_ALIAS`, and `KEY_PASSWORD`. Keep the keystore backed up to preserve update compatibility. Android requires the same signing certificate for an in-place update. Older preview builds may use a different certificate and require a fresh installation. F-Droid uses its own signing key. Device developer-verification policies can also apply, including in Brazil.
 
 ### F-Droid source build
 
