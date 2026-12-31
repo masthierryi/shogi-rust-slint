@@ -130,7 +130,7 @@ export component PieceTile inherits Rectangle {
             x: round((parent.width * (root.face.reversed ? 1 - self.edge-x : self.edge-x) - self.width / 2) / 1px) * 1px;
             property <float> edge-y: (i == 0 ? 0.11 : i == 1 || i == 7 ? 0.28 : i == 2 || i == 6 ? 0.55 : 0.88);
             y: round((parent.height * (root.face.reversed ? 1 - self.edge-y : self.edge-y) - self.height / 2) / 1px) * 1px;
-            background: #453322; visible: dot;
+            background: root.lettering; visible: dot;
         }
     }
     if Appearance.style == 4 : art := Rectangle {
