@@ -1208,6 +1208,8 @@ impl Session {
                 })
                 .into(),
         );
+        ui.set_checkmate((self.ended && self.legal.is_empty() && self.position.in_check(self.position.side_to_move))
+            || (self.completed && matches!(self.mode, Mode::Mate | Mode::Challenge)));
         ui.set_status(
             if !self.notice.is_empty() {
                 self.notice.clone()

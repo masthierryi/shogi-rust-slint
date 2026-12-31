@@ -229,6 +229,7 @@ export component AppWindow inherits Window {
     in property <string> clocks;
     in property <bool> local-perspective;
     in property <bool> local-match;
+    in property <bool> checkmate;
     in property <string> top-clock;
     in property <string> bottom-clock;
     in property <bool> challenge-active;
@@ -549,8 +550,10 @@ export component AppWindow inherits Window {
     if root.screen == 3 : VerticalLayout {
         x: round(((parent.width - root.body-width) / 2) / 1px) * 1px; y: 61px; width: root.body-width; height: round((parent.height - 75px) / 1px) * 1px; spacing: 10px;
         Card {
-            height: round((max(39px, turn.preferred-height + 12px)) / 1px) * 1px;
-            Label { x: 12px; width: round((parent.width - 24px) / 1px) * 1px; height: parent.height; text: root.status; horizontal-alignment: center; font-weight: 600; color: Theme.accent;
+            height: root.checkmate ? 70px : round((max(39px, turn.preferred-height + 12px)) / 1px) * 1px;
+            background: root.checkmate ? Theme.danger : Theme.surface;
+            if root.checkmate : Heading { height: 32px; text: "CHECKMATE"; color: Theme.on-accent; horizontal-alignment: center; font-weight: 900; font-size: 25px; }
+            Label { x: 12px; width: round((parent.width - 24px) / 1px) * 1px; text: root.status; horizontal-alignment: center; font-weight: 600; color: root.checkmate ? Theme.on-accent : Theme.accent; y: root.checkmate ? 32px : 0px; height: root.checkmate ? parent.height - 32px : parent.height;
                 rotation-angle: root.local-perspective ? 180deg : 0deg; rotation-origin-x: self.width / 2; rotation-origin-y: self.height / 2; }
             turn := Label { visible: false; width: round((parent.width - 24px) / 1px) * 1px; text: root.status; }
         }
