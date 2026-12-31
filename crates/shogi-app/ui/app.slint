@@ -227,6 +227,10 @@ export component AppWindow inherits Window {
     in property <string> session-title;
     in property <string> puzzle-info;
     in property <string> clocks;
+    in property <bool> local-perspective;
+    in property <bool> local-match;
+    in property <string> top-clock;
+    in property <string> bottom-clock;
     in property <bool> challenge-active;
     in property <string> challenge-clock: "00:60";
     in property <int> challenge-seconds: 60;
@@ -546,7 +550,8 @@ export component AppWindow inherits Window {
         x: round(((parent.width - root.body-width) / 2) / 1px) * 1px; y: 61px; width: root.body-width; height: round((parent.height - 75px) / 1px) * 1px; spacing: 10px;
         Card {
             height: round((max(39px, turn.preferred-height + 12px)) / 1px) * 1px;
-            Label { x: 12px; width: round((parent.width - 24px) / 1px) * 1px; height: parent.height; text: root.status; horizontal-alignment: center; font-weight: 600; color: Theme.accent; }
+            Label { x: 12px; width: round((parent.width - 24px) / 1px) * 1px; height: parent.height; text: root.status; horizontal-alignment: center; font-weight: 600; color: Theme.accent;
+                rotation-angle: root.local-perspective ? 180deg : 0deg; rotation-origin-x: self.width / 2; rotation-origin-y: self.height / 2; }
             turn := Label { visible: false; width: round((parent.width - 24px) / 1px) * 1px; text: root.status; }
         }
         if root.challenge-active : HorizontalLayout {
@@ -581,7 +586,12 @@ export component AppWindow inherits Window {
             height: round((root.clocks == "" ? 64px : 94px) / 1px) * 1px;
             VerticalLayout {
                 padding: 10px; spacing: 6px; alignment: start;
-                if root.clocks != "" : Label { height: 24px; text: root.clocks; horizontal-alignment: center; }
+                if root.clocks != "" && !root.local-match : Label { height: 24px; text: root.clocks; horizontal-alignment: center; }
+                if root.clocks != "" && root.local-match : HorizontalLayout {
+                    height: 24px;
+                    Label { text: root.top-clock; horizontal-alignment: center; rotation-angle: 180deg; rotation-origin-x: self.width / 2; rotation-origin-y: self.height / 2; }
+                    Label { text: root.bottom-clock; horizontal-alignment: center; }
+                }
                 if root.can-advance : HorizontalLayout { spacing: 8px;
                     if root.can-retry : Action { text: "Retry"; clicked => { root.game-action(6); } }
                     Action { text: "Next Puzzle"; primary: true; clicked => { root.game-action(5); } }
@@ -589,8 +599,8 @@ export component AppWindow inherits Window {
                 }
                 if !root.can-advance : HorizontalLayout {
                     spacing: 8px;
-                    Action { text: "Undo"; enabled: root.can-undo; clicked => { root.game-action(0); } }
-                    Action { text: "Hint / Eval"; clicked => { root.game-action(1); } }
+                    Action { text: "Undo"; reversed: root.local-perspective; enabled: root.can-undo; clicked => { root.game-action(0); } }
+                    Action { text: "Hint / Eval"; reversed: root.local-perspective; clicked => { root.game-action(1); } }
                 }
             }
         }

@@ -1091,7 +1091,15 @@ impl Session {
         }
     }
     fn render_time(&self, ui: &AppWindow, now: Instant) {
-        ui.set_clocks(self.clock.label(self.position.side_to_move, now).into());
+        let clocks = self.clock.label(self.position.side_to_move, now);
+        ui.set_local_match(self.mode == Mode::Local);
+        ui.set_local_perspective(self.mode == Mode::Local && !self.alternate && self.position.side_to_move == Color::Gote);
+        if let Some((sente, gote)) = clocks.split_once("   ·   ") {
+            let (top, bottom) = if self.flipped { (gote, sente) } else { (sente, gote) };
+            ui.set_top_clock(top.into());
+            ui.set_bottom_clock(bottom.into());
+        }
+        ui.set_clocks(clocks.into());
         let Some(rush) = &self.challenge else {
             ui.set_challenge_active(false);
             ui.set_challenge_finished(false);

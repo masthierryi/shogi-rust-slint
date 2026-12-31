@@ -47,6 +47,7 @@ export component Action inherits Rectangle {
     in property <bool> primary: false;
     in property <bool> enabled: true;
     in property <length> text-size: 13px;
+    in property <bool> reversed: false;
     callback clicked;
     min-width: 30px; height: 44px;
     border-radius: 10px;
@@ -60,6 +61,8 @@ export component Action inherits Rectangle {
     Label {
         x: 4px; width: round((parent.width - 8px) / 1px) * 1px; height: parent.height; text: root.text;
         horizontal-alignment: center; font-size: root.text-size; font-weight: 600;
+        rotation-angle: root.reversed ? 180deg : 0deg;
+        rotation-origin-x: self.width / 2; rotation-origin-y: self.height / 2;
         color: !root.enabled ? Theme.muted.with-alpha(0.55) : root.primary ? Theme.on-accent : root.active ? Theme.accent : Theme.ink;
     }
     hit := TouchArea { enabled: root.enabled; mouse-cursor: pointer; clicked => { root.clicked(); } }
