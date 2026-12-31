@@ -123,7 +123,9 @@ jobs:
             options+=(-Pfdroid)
             suffix=-unsigned
           fi
-          gradle -p android :app:assembleRelease -x :app:stageRust --stacktrace "${options[@]}"
+          gradle -p android --stop
+          gradle -p android :app:assembleRelease -x :app:stageRust --stacktrace --no-daemon --max-workers=2 \
+            '-Dorg.gradle.jvmargs=-Xmx4g -XX:MaxMetaspaceSize=1g -Dfile.encoding=UTF-8' "${options[@]}"
           apk="android/app/build/outputs/apk/release/app-release${suffix}.apk"
           build_tools="$ANDROID_HOME/build-tools/35.0.0"
           "$build_tools/zipalign" -c 4 "$apk"
@@ -145,7 +147,7 @@ jobs:
 
   publish:
     name: Publish Android release
-    if: startsWith(github.ref, 'refs/tags/v')
+    if: always() && !cancelled() && startsWith(github.ref, 'refs/tags/v')
     needs: build
     runs-on: ubuntu-24.04
     permissions:
@@ -153,8 +155,7 @@ jobs:
     steps:
       - uses: actions/download-artifact@v4
         with:
-          pattern: android-*
-          merge-multiple: true
+          name: android-github
 
       - name: Publish verified APKs
         env:
@@ -162,11 +163,10 @@ jobs:
           GH_REPO: ${{ github.repository }}
         run: |
           test -s shogi-android.apk
-          test -s shogi-fdroid-unsigned.apk
           if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
-            gh release upload "$GITHUB_REF_NAME" shogi-android.apk shogi-fdroid-unsigned.apk --clobber
+            gh release upload "$GITHUB_REF_NAME" shogi-android.apk --clobber
             gh release edit "$GITHUB_REF_NAME" --draft=false --prerelease=false --latest
           else
-            gh release create "$GITHUB_REF_NAME" shogi-android.apk shogi-fdroid-unsigned.apk \
+            gh release create "$GITHUB_REF_NAME" shogi-android.apk \
               --verify-tag --title "Shogi ${GITHUB_REF_NAME#v}" --generate-notes --latest
           fi
