@@ -42,6 +42,7 @@ pub(crate) struct Settings {
     board_only_backdrop: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     backdrop_path: Option<String>,
+    keep_screen_on: bool,
     move_sound: bool,
     sound_preset: i32,
     sound_volume: f32,
@@ -75,6 +76,7 @@ impl Default for Settings {
             backdrop: false,
             board_only_backdrop: false,
             backdrop_path: None,
+            keep_screen_on: true,
             move_sound: true,
             sound_preset: 0,
             sound_volume: 1.0,
@@ -112,6 +114,7 @@ impl Settings {
             backdrop: appearance.get_backdrop().size().width != 0,
             board_only_backdrop: appearance.get_board_only_backdrop(),
             backdrop_path: None,
+            keep_screen_on: appearance.get_keep_screen_on(),
             move_sound: appearance.get_move_sound(),
             sound_preset: appearance.get_sound_preset(),
             sound_volume: appearance.get_sound_volume(),
@@ -137,6 +140,7 @@ impl Settings {
         };
         appearance.set_style(style);
         appearance.set_board_only_backdrop(self.board_only_backdrop);
+        appearance.set_keep_screen_on(self.keep_screen_on);
         appearance.set_move_sound(self.move_sound);
         appearance.set_sound_preset(self.sound_preset.clamp(0, 3));
         appearance.set_sound_volume(self.sound_volume.clamp(0.0, 1.0));

@@ -245,9 +245,16 @@ fn launch(
     let runtime_preferences = preferences.clone();
     let runtime_state = state.clone();
     let blur = RefCell::new(backdrop::BlurCache::new());
+    #[cfg(target_os = "android")]
+    let mut screen_awake = false;
     timer.start(TimerMode::Repeated, Duration::from_millis(90), move || {
         if ticks.try_recv().is_ok() {
             if let Some(ui) = weak.upgrade() {
+                #[cfg(target_os = "android")]
+                {
+                    let desired = ui.get_screen() == 3 && ui.global::<Appearance>().get_keep_screen_on();
+                    if desired != screen_awake && set_android_screen_awake(desired) { screen_awake = desired; }
+                }
                 blur.borrow_mut().update(
                     &ui.global::<Appearance>(),
                     ui.get_backdrop_width(),
@@ -303,4 +310,17 @@ fn queue_android_back() {
             ui.invoke_navigate_back();
         }
     });
+}
+
+#[cfg(target_os = "android")]
+fn set_android_screen_awake(enabled: bool) -> bool {
+    let context = ndk_context::android_context();
+    unsafe {
+        let Ok(vm) = jni::JavaVM::from_raw(context.vm().cast()) else { return false };
+        let Ok(mut env) = vm.attach_current_thread() else { return false };
+        let activity = jni::objects::JObject::from_raw(context.context().cast());
+        let result = env.call_method(&activity, "setKeepScreenOn", "(Z)V", &[jni::objects::JValue::Bool(enabled as u8)]);
+        if result.is_err() { let _ = env.exception_clear(); }
+        result.is_ok()
+    }
 }

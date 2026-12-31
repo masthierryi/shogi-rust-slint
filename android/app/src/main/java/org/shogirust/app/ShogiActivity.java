@@ -60,6 +60,13 @@ public final class ShogiActivity extends NativeActivity {
         super.onDestroy();
     }
 
+    public void setKeepScreenOn(boolean enabled) {
+        runOnUiThread(() -> {
+            if (enabled) getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+            else getWindow().clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        });
+    }
+
     public void playMoveSound(int preset, float volume) {
         runOnUiThread(() -> {
             if (isDestroyed() || isFinishing()) return;

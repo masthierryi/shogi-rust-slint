@@ -246,6 +246,14 @@ export component SettingsPanel inherits PageScroll {
     }
     CustomOutline { label: "Piece Border Color"; value <=> Appearance.piece-border-color; }
     Panel {
+        SectionTitle { text: "Display"; }
+        Caption { text: "Keep screen on during matches"; }
+        HorizontalLayout { spacing: 8px;
+            Action { text: "On"; active: Appearance.keep-screen-on; clicked => { Appearance.keep-screen-on = true; } }
+            Action { text: "Off"; active: !Appearance.keep-screen-on; clicked => { Appearance.keep-screen-on = false; } }
+        }
+    }
+    Panel {
         SectionTitle { text: "Audio"; }
         Caption { text: "Move Sound"; }
         HorizontalLayout {
